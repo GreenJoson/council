@@ -23,7 +23,7 @@
 | `server.test.ts` | 协议测试 | 通过内存传输验证 MCP 作者参数已移除、调用者 actorId 冻结、运行中 alias 重绑/同名 alias 不可劫持、停用后失败关闭、只能 proposed 决策、工具调用和取消零写入 |
 | `http-harness.ts` | 测试夹具 | 提供可注入动态编排工厂的隔离 HTTP 服务与统一 envelope 读取器 |
 | `http-config.test.ts` | 单元测试 | 验证 HTTP 必填配置、迁移重试缺失 fail-fast、loopback host 与 exact origin |
-| `http-api.test.ts` | 集成测试 | 验证 REST 生命周期、ready 数据库身份、错误、CORS、安全头和限流 |
+| `http-api.test.ts` | 集成测试 | 验证 REST 生命周期、ready 数据库身份、错误、CORS、安全头和连续请求 |
 | `http-events.test.ts` | 集成测试 | 验证跨连接变更、Agent 草稿增量/重连快照、独立 retry 与 Last-Event-ID 语义 |
 | `claude-agent-adapter.test.ts` | 安全测试 | 验证可信指令保留、首轮历史裁剪、session 恢复、公开增量与显式安全失败原因 |
 | `codex-agent-adapter.test.ts` | 安全测试 | 验证可信指令、首轮历史裁剪、session 恢复、公开增量、失败恢复与安全原因分类 |

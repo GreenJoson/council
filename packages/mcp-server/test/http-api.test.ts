@@ -1,6 +1,6 @@
 /**
  * @input  依赖：隔离 HTTP 服务、REST 客户端与 canonical 请求体
- * @output 导出：REST 议题更正/关闭、决策包按 ID 接受、错误、CORS、安全头和限流集成测试
+ * @output 导出：REST 议题更正/关闭、决策包按 ID 接受、错误、CORS、安全头和连续请求集成测试
  * @pos    WebUI 本地 API 契约与安全基线的端到端验证
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -413,19 +413,20 @@ test("REST API 拒绝非法输入、跨议题父消息和非白名单来源", as
   }
 });
 
-test("REST API 统一限流且 5xx 不泄漏内部错误", async () => {
-  const limited = await startHttpHarness({ rateLimitMax: 2 });
+test("REST API 连续读取状态可超过旧的每分钟 120 次", async () => {
+  const harness = await startHttpHarness();
   try {
-    assert.equal((await fetch(`${limited.baseUrl}/api/v1/status`)).status, 200);
-    assert.equal((await fetch(`${limited.baseUrl}/api/v1/status`)).status, 200);
-    const limitedResponse = await fetch(`${limited.baseUrl}/api/v1/status`);
-    assert.equal(limitedResponse.status, 429);
-    const envelope = await readEnvelope(limitedResponse);
-    assert.equal(envelope.code, 429);
+    for (let request = 0; request < 121; request += 1) {
+      const response = await fetch(`${harness.baseUrl}/api/v1/status`);
+      assert.equal(response.status, 200);
+      await response.arrayBuffer();
+    }
   } finally {
-    await limited.close();
+    await harness.close();
   }
+});
 
+test("REST API 的 5xx 不泄漏内部错误", async () => {
   const broken = await startHttpHarness();
   try {
     broken.database.close();

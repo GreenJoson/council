@@ -59,7 +59,7 @@ React UI ── Tauri IPC ── Rust council-core ───────── S
 ## 配置边界
 
 `src-tauri/resources/agent-service-defaults.json` 是内置服务非敏感默认配置的正本，包含
-schema 迁移重试、桌面 ready 轮询、超时、轮次、限流和 loopback 参数。Rust 启动时动态覆盖：
+schema 迁移重试、桌面 ready 轮询、超时、轮次和 loopback 参数。Rust 启动时动态覆盖：
 
 - `COUNCIL_DATA_DIR`：桌面当前日志库；
 - `COUNCIL_HTTP_HOST` / `COUNCIL_HTTP_PORT`：桌面设置解析后的 loopback 端点；

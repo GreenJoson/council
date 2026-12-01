@@ -91,7 +91,6 @@ def measure(args):
                 k, v = line.split("=", 1)
                 env[k] = v
         env.update(COUNCIL_DATA_DIR=str(folder / "data"), COUNCIL_DELEGATION_WORKTREE_ROOT=str(folder / "trees"),
-                   COUNCIL_HTTP_RATE_LIMIT_MAX=str(max(120, max(levels) * (args.messages + 160) * args.repeat * len(levels))),
                    COUNCIL_HTTP_PORT=str(port), COUNCIL_HTTP_HOST="127.0.0.1", COUNCIL_CLAUDE_COMMAND=sys.executable,
                    COUNCIL_CLAUDE_ARGS_JSON=json.dumps([str(Path(__file__).resolve()), "--fixture"]),
                    COUNCIL_CODEX_COMMAND=sys.executable,

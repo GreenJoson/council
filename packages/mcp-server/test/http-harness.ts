@@ -70,8 +70,6 @@ export async function startHttpHarness(
     port: 4_000,
     allowedOrigins: [TEST_ALLOWED_ORIGIN],
     corsMaxAgeSeconds: 600,
-    rateLimitWindowMs: 60_000,
-    rateLimitMax: 100,
     bodyLimitBytes: 65_536,
     eventPollMs: 20,
     eventRetryMs: 3_000,

@@ -35,7 +35,7 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:4317";
 const QUIT_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 60_000;
 const READY_TIMEOUT_MS = 180_000;
-// 内置限流 120 次/分钟且与桌面轮询共用，2 秒一次足够轻。
+// 安装时每两秒检查一次，留出服务启动和退出的时间。
 const POLL_INTERVAL_MS = 2_000;
 
 function readOption(name) {

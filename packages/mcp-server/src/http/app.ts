@@ -1,6 +1,6 @@
 /**
  * @input  依赖：CouncilDatabase、HTTP 配置、Express 安全中间件、Zod、RevisionEventStream、项目文件预览服务、HTML 页面视图端口与 routes/ 下各路由模块
- * @output 导出：含 schema ready、服务停止、SSE 事件流、HTML 页面视图端口（随包返回，由入口负责关闭），并按顺序挂载设置/客户端接入/议题/实施项/任务/资产/流水线/Worker 团队/编排路由模块与脱敏错误处理的应用工厂
+ * @output 导出：含本地请求直接分派、schema ready、服务停止、SSE 事件流、HTML 页面视图端口（随包返回，由入口负责关闭），并按顺序挂载设置/客户端接入/议题/实施项/任务/资产/流水线/Worker 团队/编排路由模块与脱敏错误处理的应用工厂
  * @pos    WebUI 与桌面壳访问 canonical 数据、Provider/Agent 路由和运行状态的 HTTP 入口
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -13,7 +13,6 @@ import express, {
   type RequestHandler,
   type Response,
 } from "express";
-import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import {
   AgentInvocationError,
@@ -190,18 +189,6 @@ export function createCouncilHttpApp(
     }),
   );
   app.use(createCorsMiddleware(new Set(config.allowedOrigins), config.corsMaxAgeSeconds));
-  app.use(
-    rateLimit({
-      windowMs: config.rateLimitWindowMs,
-      limit: config.rateLimitMax,
-      standardHeaders: "draft-8",
-      legacyHeaders: false,
-      skip: (request) => request.method === "OPTIONS",
-      handler: (_request, response) => {
-        sendError(response, 429, "请求过于频繁，请稍后再试。");
-      },
-    }),
-  );
   app.use(express.json({ limit: config.bodyLimitBytes, strict: true }));
 
   app.post("/api/v1/service/actions/stop", (request, response) => {

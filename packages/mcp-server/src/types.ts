@@ -150,8 +150,6 @@ export interface CouncilHttpConfig {
   port: number;
   allowedOrigins: string[];
   corsMaxAgeSeconds: number;
-  rateLimitWindowMs: number;
-  rateLimitMax: number;
   bodyLimitBytes: number;
   eventPollMs: number;
   eventRetryMs: number;
