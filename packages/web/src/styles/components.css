@@ -1,6 +1,6 @@
 /**
  * @input  依赖：theme.css、app.css 和组件语义类名
- * @output 导出：会话流筛选 chips 与议题行、流体消息列、实施进度及委派历史对齐、检查器、对话框与决策归档样式，
+ * @output 导出：会话流筛选 chips 与议题行、无卡片消息列与贴底编辑器、实施进度及委派历史对齐、检查器、对话框与决策归档样式，
  *         讨论消息的关联提交卡与派活方案卡，以及详情页长内容共用的区块搜索框、命中高亮与折叠（components/FoldableContent）
  * @pos    Operator Console 的高密度组件视觉层
  *
@@ -309,12 +309,7 @@
 
 .message-surface {
   min-width: 0;
-  padding: 16px 17px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-medium);
-  background:
-    linear-gradient(145deg, color-mix(in srgb, var(--color-surface-raised) 94%, transparent), var(--color-surface));
-  box-shadow: var(--shadow-small);
+  padding: 3px 0 12px;
 }
 
 /* 一张消息卡对应一个阶梯节点；轨道覆盖在讨论区左侧留白，不压缩消息正文。 */
@@ -446,10 +441,6 @@
   --step-color: var(--color-focus);
 }
 
-.message-surface:hover {
-  border-color: color-mix(in srgb, var(--color-border-strong) 72%, var(--color-primary));
-}
-
 .message-header {
   justify-content: space-between;
   gap: 12px;
@@ -533,6 +524,17 @@
   line-height: 1.68;
 }
 
+.discussion-composer-dock {
+  flex: none;
+  padding-inline: 24px;
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.discussion-composer-dock:focus-within {
+  border-top-color: var(--color-focus);
+}
+
 .composer {
   flex: none;
   /* 与消息列共用流体宽度：大屏释放表格/代码空间，正文仍由 Markdown 行长约束保护 */
@@ -545,17 +547,8 @@
     )
   );
   max-width: none;
-  margin: 0 auto 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-medium);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-large);
-}
-
-.composer:focus-within {
-  border-color: var(--color-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 12%, transparent), var(--shadow-large);
+  margin: 0 auto;
+  padding: 10px 0;
 }
 
 .composer-meta,

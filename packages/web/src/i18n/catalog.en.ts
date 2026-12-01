@@ -1,6 +1,6 @@
 /**
  * @input  依赖：Council 中文界面源文案
- * @output 导出：英文界面词典，含文件预览、提交恢复、草稿接续、任务视图（列表/详情/新建/委派历史）、资产库、council-brief 简报与图像委派、P3 流水线（列表/详情/阶段轨道/并排选定/新建）、P4 任务详情右栏「团队」与团队模式发起、同题盲答分组与一键互评；占位符使用 {name} 形式
+ * @output 导出：英文界面词典，含讨论导航、文件预览、提交恢复、草稿接续、任务视图（列表/详情/新建/委派历史）、资产库、council-brief 简报与图像委派、P3 流水线（列表/详情/阶段轨道/并排选定/新建）、P4 任务详情右栏「团队」与团队模式发起、同题盲答分组与一键互评；占位符使用 {name} 形式
  * @pos    中英双语的英文单一真源，用户内容不经过本词典
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -416,6 +416,7 @@ export const englishCatalog: Readonly<Record<string, string>> = {
   "元数据": "Metadata",
   "有待审阅的拟议决策": "Proposed decision awaiting review",
   "已完成 {completed}，共 {total} 项任务": "{completed} of {total} tasks completed",
+  "回到底部": "Jump to latest",
   "共享讨论时间线": "Shared discussion timeline",
   "当前显示最近 {visible} 条，另有 {hidden} 条历史消息。": "Showing the latest {visible} messages; {hidden} older messages are not loaded.",
   "议题已经准备好": "This topic is ready",

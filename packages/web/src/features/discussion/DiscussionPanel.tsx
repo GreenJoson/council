@@ -1,7 +1,7 @@
 /**
  * @input  依赖：界面语言上下文、当前项目名、含 owner/完整决策包/实施任务冻结快照的当前议题、参与者回退、同步/发布状态、消息回调与自动轮次快照
  *         （驱动时间线 Agent 回复动态，并透传议题开放状态给 Composer 控制 @agent 召唤）
- * @output 导出：支持本地文件预览链接的DiscussionPanel 中央工作区（讨论/完整决策包、单条/批量接受、任务/元数据、
+ * @output 导出：支持本地文件预览链接的DiscussionPanel 中央工作区与贴底输入区、历史阅读定位（讨论/完整决策包、单条/批量接受、任务/元数据、
  *         议题关闭、人工签署、阶梯导航、引用回复、消息派活卡起流水线与同题盲答并排分组/一键互评）；单条实施项委派已迁到任务页，任务 tab 只给摘要与跳转
  * @pos    Operator Console 的主要阅读、决策通读、任务执行、元数据核查和回复区域；过长议题问题默认
  *         收起；决策 tab 按主列流体宽度渲染全文，右栏经 decisionFocusNonce 切过来
@@ -92,7 +92,7 @@ export interface DiscussionPanelProps {
 type DiscussionTab = "discussion" | "decision" | "tasks" | "metadata";
 
 const QUOTE_LINE_LIMIT = 88;
-const TIMELINE_FOLLOW_THRESHOLD = 240;
+const TIMELINE_FOLLOW_THRESHOLD = 24;
 
 function messageElementId(messageId: string): string {
   return `message-card-${encodeURIComponent(messageId)}`;
@@ -149,6 +149,8 @@ export function DiscussionPanel({
   const [selectedDecisionIds, setSelectedDecisionIds] = useState<Set<string>>(new Set());
   const [activeMessageId, setActiveMessageId] = useState(topic.messages[0]?.id);
   const timelineRef = useRef<HTMLElement>(null);
+  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const timelineContentRef = useRef<HTMLDivElement>(null);
   const shouldFollowTimelineRef = useRef(true);
   const quoteNonceRef = useRef(0);
   const copyResetTimeoutRef = useRef<number | undefined>(undefined);
@@ -158,7 +160,6 @@ export function DiscussionPanel({
     setActiveTab("discussion");
     setActiveMessageId(topic.messages[0]?.id);
     setSelectedDecisionIds(new Set());
-    shouldFollowTimelineRef.current = false;
   }, [topic.id]);
 
   // 接受完成或后台刷新后，及时剔除已不再是 proposed 的选中项。
@@ -184,6 +185,34 @@ export function DiscussionPanel({
     setActiveTab("decision");
   }, [decisionFocusNonce]);
 
+  // 打开议题时从最新回复开始；读旧消息时保留当前位置。
+  useEffect(() => {
+    if (activeTab !== "discussion") return;
+    const timeline = timelineRef.current;
+    const content = timelineContentRef.current;
+    if (!timeline || !content) return;
+
+    shouldFollowTimelineRef.current = true;
+    const updateFollowState = () => {
+      const gap = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop;
+      shouldFollowTimelineRef.current = gap <= TIMELINE_FOLLOW_THRESHOLD;
+      setShowJumpToBottom(!shouldFollowTimelineRef.current);
+    };
+    const onResize = () => {
+      if (shouldFollowTimelineRef.current) timeline.scrollTop = timeline.scrollHeight;
+      updateFollowState();
+    };
+    onResize();
+    const observer = new ResizeObserver(onResize);
+    observer.observe(content);
+    observer.observe(timeline);
+    timeline.addEventListener("scroll", updateFollowState, { passive: true });
+    return () => {
+      observer.disconnect();
+      timeline.removeEventListener("scroll", updateFollowState);
+    };
+  }, [activeTab, topic.id]);
+
   useEffect(() => {
     if (activeTab !== "discussion") {
       return;
@@ -199,7 +228,6 @@ export function DiscussionPanel({
       const timelineRect = timeline.getBoundingClientRect();
       const distanceFromEnd =
         timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
-      shouldFollowTimelineRef.current = distanceFromEnd <= TIMELINE_FOLLOW_THRESHOLD;
       const readingLine = timelineRect.top + Math.min(120, timelineRect.height * 0.24);
       let currentId = topic.messages[0]?.id;
 
@@ -248,41 +276,14 @@ export function DiscussionPanel({
     ?? getCreateRunBlockedReason(runsForTopic ?? [], orchestrationBusyAction);
 
   const agentReplyActivity = selectAgentReplyActivity(orchestration, topic.id);
-  const agentReplyActivityKey = agentReplyActivity
-    ? `${agentReplyActivity.runId}:${agentReplyActivity.adapterId}:${agentReplyActivity.phase}`
-    : null;
-  const agentReplyContentLength = agentReplyActivity?.content.length ?? 0;
-
-  useEffect(() => {
-    if (!agentReplyActivityKey || !shouldFollowTimelineRef.current) {
-      return;
-    }
-    const animationFrame = requestAnimationFrame(() => {
-      const timeline = timelineRef.current;
-      if (!timeline) {
-        return;
-      }
-      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      timeline.scrollTo({
-        top: timeline.scrollHeight,
-        behavior: prefersReducedMotion ? "auto" : "smooth",
-      });
-    });
-    return () => cancelAnimationFrame(animationFrame);
-  }, [agentReplyActivityKey]);
-
-  useEffect(() => {
-    if (agentReplyContentLength === 0 || !shouldFollowTimelineRef.current) {
-      return;
-    }
-    const animationFrame = requestAnimationFrame(() => {
-      const timeline = timelineRef.current;
-      if (timeline) {
-        timeline.scrollTo({ top: timeline.scrollHeight, behavior: "auto" });
-      }
-    });
-    return () => cancelAnimationFrame(animationFrame);
-  }, [agentReplyContentLength]);
+  function jumpToBottom(): void {
+    const timeline = timelineRef.current;
+    if (!timeline) return;
+    shouldFollowTimelineRef.current = true;
+    timeline.scrollTop = timeline.scrollHeight;
+    setShowJumpToBottom(false);
+    timeline.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     return () => {
@@ -340,6 +341,7 @@ export function DiscussionPanel({
     if (!target) {
       return;
     }
+    shouldFollowTimelineRef.current = false;
     setActiveMessageId(messageId);
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     target.scrollIntoView({
@@ -496,81 +498,87 @@ export function DiscussionPanel({
               role="tabpanel"
               aria-labelledby="discussion-tab"
               aria-label={t("共享讨论时间线")}
+              tabIndex={-1}
               ref={timelineRef}
             >
-              {hiddenMessageCount > 0 ? (
-                <p className="history-notice">
-                  {t("当前显示最近 {visible} 条，另有 {hidden} 条历史消息。", {
-                    visible: topic.messages.length,
-                    hidden: hiddenMessageCount,
-                  })}
-                </p>
-              ) : null}
-              {topic.messages.length > 0 ? (
-                topic.messages.map((message, index) => {
-                  if (groupedAnswerIds.has(message.id)) {
-                    return null;
-                  }
-                  const blindGroup = blindGroupByRequest.get(message.id);
-                  return (
-                    <Fragment key={message.id}>
-                      <MessageCard
-                        topicId={topic.id}
-                        message={message}
-                        participant={participants.get(message.author)}
-                        index={index}
-                        elementId={messageElementId(message.id)}
-                        onQuote={handleQuote}
-                        onDispatchPipeline={onDispatchPipeline ? () => onDispatchPipeline(topic.id, message.id) : undefined}
-                      />
-                      {blindGroup ? (
-                        <BlindAnswerGroupView
+              <div className="message-timeline-content" ref={timelineContentRef}>
+                {hiddenMessageCount > 0 ? (
+                  <p className="history-notice">
+                    {t("当前显示最近 {visible} 条，另有 {hidden} 条历史消息。", {
+                      visible: topic.messages.length,
+                      hidden: hiddenMessageCount,
+                    })}
+                  </p>
+                ) : null}
+                {topic.messages.length > 0 ? (
+                  topic.messages.map((message, index) => {
+                    if (groupedAnswerIds.has(message.id)) {
+                      return null;
+                    }
+                    const blindGroup = blindGroupByRequest.get(message.id);
+                    return (
+                      <Fragment key={message.id}>
+                        <MessageCard
                           topicId={topic.id}
-                          group={blindGroup}
-                          adapters={orchestration?.capabilities?.adapters ?? []}
-                          participants={participants}
-                          index={index + 1}
-                          elementIdOf={messageElementId}
+                          message={message}
+                          participant={participants.get(message.author)}
+                          index={index}
+                          elementId={messageElementId(message.id)}
                           onQuote={handleQuote}
-                          onDispatchPipeline={onDispatchPipeline
-                            ? (messageId) => onDispatchPipeline(topic.id, messageId)
-                            : undefined}
-                          reviewBlockedReason={blindReviewBlockedReason}
-                          isPublishing={isPublishing}
-                          onPublish={onPublish}
+                          onDispatchPipeline={onDispatchPipeline ? () => onDispatchPipeline(topic.id, message.id) : undefined}
                         />
-                      ) : null}
-                    </Fragment>
-                  );
-                })
-              ) : (
-                <div className="empty-discussion">
-                  <AgentAvatar agent="council" />
-                  <div>
-                    <h2>{t("议题已经准备好")}</h2>
-                    <p>{t("发布第一条 proposal，或让 Agent 读取此议题后提交公开方案。")}</p>
+                        {blindGroup ? (
+                          <BlindAnswerGroupView
+                            topicId={topic.id}
+                            group={blindGroup}
+                            adapters={orchestration?.capabilities?.adapters ?? []}
+                            participants={participants}
+                            index={index + 1}
+                            elementIdOf={messageElementId}
+                            onQuote={handleQuote}
+                            onDispatchPipeline={onDispatchPipeline
+                              ? (messageId) => onDispatchPipeline(topic.id, messageId)
+                              : undefined}
+                            reviewBlockedReason={blindReviewBlockedReason}
+                            isPublishing={isPublishing}
+                            onPublish={onPublish}
+                          />
+                        ) : null}
+                      </Fragment>
+                    );
+                  })
+                ) : (
+                  <div className="empty-discussion">
+                    <AgentAvatar agent="council" />
+                    <div>
+                      <h2>{t("议题已经准备好")}</h2>
+                      <p>{t("发布第一条 proposal，或让 Agent 读取此议题后提交公开方案。")}</p>
+                    </div>
                   </div>
-                </div>
-              )}
-              {agentReplyActivity ? (
-                <AgentReplyActivity activity={agentReplyActivity} />
-              ) : null}
+                )}
+                {agentReplyActivity ? (
+                  <AgentReplyActivity activity={agentReplyActivity} />
+                ) : null}
+              </div>
             </section>
           </div>
 
-          <Composer
-            currentProjectName={projectName}
-            isPublishing={isPublishing}
-            allowAgentCalls={allowAgentCalls}
-            sync={sync}
-            onPublish={onPublish}
-            quoteSeed={quoteSeed}
-            topicId={topic.id}
-            orchestration={orchestration}
-            orchestrationBusyAction={orchestrationBusyAction}
-            onOpenTaskCreate={onOpenTaskCreate}
-            onOpenPipelineCreate={onOpenPipelineCreate}
-          />
+          <div className="discussion-composer-dock">
+            <Composer
+              onJumpToBottom={showJumpToBottom ? jumpToBottom : undefined}
+              currentProjectName={projectName}
+              isPublishing={isPublishing}
+              allowAgentCalls={allowAgentCalls}
+              sync={sync}
+              onPublish={onPublish}
+              quoteSeed={quoteSeed}
+              topicId={topic.id}
+              orchestration={orchestration}
+              orchestrationBusyAction={orchestrationBusyAction}
+              onOpenTaskCreate={onOpenTaskCreate}
+              onOpenPipelineCreate={onOpenPipelineCreate}
+            />
+          </div>
         </>
       ) : activeTab === "decision" ? (
         <section

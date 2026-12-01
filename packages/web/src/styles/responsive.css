@@ -1,6 +1,6 @@
 /**
  * @input  依赖：app.css 的 V2 壳栅格（图标栏 + 会话列表 + 主区）与语义组件，含项目架构档案与决策记录归档
- * @output 导出：≤1260px 上下文栏变抽屉、≤920px 会话列表变抽屉且图标栏变底部横条、≤680px 讨论列紧凑化、
+ * @output 导出：≤1260px 上下文栏变抽屉、≤920px 会话列表变抽屉且图标栏变底部横条、≤680px 讨论列及贴底输入区紧凑化、
  *         桌面设置卡与低动态偏好的适配规则
  * @pos    保证 375px 至 1440px 无横向滚动和可访问交互
  *
@@ -127,10 +127,12 @@
     display: none;
   }
 
+  .discussion-composer-dock {
+    padding-inline: 18px;
+  }
+
   .composer {
-    width: auto;
-    margin-right: 18px;
-    margin-left: 70px;
+    width: 100%;
   }
 
   /* 决策记录：窄屏下列表与详情改为上下堆叠，避免详情区被压缩到无法阅读 */
@@ -257,7 +259,7 @@
   }
 
   .message-surface {
-    padding: 13px;
+    padding: 3px 0 8px;
   }
 
   .message-actions {
@@ -268,15 +270,13 @@
     font-size: 14px;
   }
 
-  .composer {
-    width: auto;
-    margin: 0 10px 10px;
-    padding: 10px;
+  .discussion-composer-dock {
+    padding-inline: 10px;
   }
 
   .composer-meta {
-    align-items: flex-start;
-    flex-direction: column;
+    flex-wrap: wrap;
+    gap: 6px 10px;
   }
 
   .shared-notice {
@@ -301,8 +301,16 @@
     align-self: center;
   }
 
-  .commit-association-footer,
   .composer-tools {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .composer-hint {
+    display: none;
+  }
+
+  .commit-association-footer {
     align-items: flex-start;
     flex-direction: column;
   }

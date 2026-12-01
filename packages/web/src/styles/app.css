@@ -1,7 +1,7 @@
 /**
  * @input  依赖：theme.css 语义变量和 React 组件类名
  * @output 导出：全局画布柔光背景、V2 壳栅格（图标栏 + 会话列表 + 主区 + 状态条）、磨砂玻璃面板、
- *         图标栏/会话流行/分段控件/偏好对话框/幽灵按钮、项目菜单、讨论滚动壳、讨论列尺寸容器和基础交互样式
+ *         图标栏/会话流行/分段控件/偏好对话框/幽灵按钮、项目菜单、独立滚动的讨论区、讨论列尺寸容器和基础交互样式
  * @pos    Operator Console 的桌面端空间骨架；颜色/圆角/阴影只从 theme.css 的 token 读取
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -1023,6 +1023,7 @@ button.sync-offline:hover {
 }
 
 .discussion-scroll-shell {
+  background: var(--color-surface);
   position: relative;
   display: flex;
   flex: 1;
@@ -1042,6 +1043,10 @@ button.sync-offline:hover {
   padding: 26px 24px 20px;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
+}
+
+.message-timeline-content {
+  display: flow-root;
 }
 
 .panel-scrim {

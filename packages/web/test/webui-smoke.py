@@ -1,7 +1,7 @@
 """
 @input  依赖：已启动的 Council Web、Playwright Chromium 和可选环境变量
 @output 导出：桌面交互、人工零调用决策、圆桌范围布局、@Agent 单一当前调用/历史、编辑器引用图片（mock 上传 → council-asset 引用 → 发布后内嵌渲染）、系统 Agent 身份只读、客户端接入写入/还原徽标、Agent 动态、大屏流体讨论列、
-         媒体缩略/大图浏览、卡片底部折叠、P3 流水线页（分组、选定 final、失败恢复、新建确认 brief）、
+         媒体缩略/大图浏览、贴底输入区、历史阅读与返回最新、卡片底部折叠、P3 流水线页（分组、选定 final、失败恢复、新建确认 brief）、
          P4 任务详情右栏「团队」（两列布局、Worker 聚焦切换、打断、归档、结束团队）、
          移动端布局（含 #/pipelines 无横向溢出）和控制台错误的浏览器验收
 @pos    Operator Console A 版的端到端冒烟测试
@@ -74,6 +74,40 @@ def verify_fluid_discussion_width(page) -> None:
 
     page.set_viewport_size({"width": 1536, "height": 1024})
     page.wait_for_timeout(100)
+
+
+def verify_docked_composer_and_jump(page) -> None:
+    timeline = page.locator(".message-timeline")
+    dock = page.locator(".discussion-composer-dock")
+    back = page.get_by_role("button", name="回到底部", exact=True)
+    timeline.evaluate("e => { e.scrollTop = e.scrollHeight }")
+    back.wait_for(state="hidden")
+    assert abs(timeline.bounding_box()["y"] + timeline.bounding_box()["height"]
+               - dock.bounding_box()["y"]) <= 1
+    assert abs(timeline.bounding_box()["width"] - dock.bounding_box()["width"]) <= 1
+    for selector in (".message-surface", ".composer", ".discussion-composer-dock"):
+        assert page.locator(selector).first.evaluate("e => getComputedStyle(e).boxShadow") == "none"
+
+    timeline.evaluate("e => { e.scrollTop = 40 }")
+    back.wait_for()
+    reading_position = timeline.evaluate("e => e.scrollTop")
+    # 通过真实发帖增加历史长度，阅读位置应保留；工具栏按钮也支持键盘。
+    page.get_by_label("公开回复内容").fill("滚动验收：补充一条议题消息。")
+    page.locator(".composer .publish-button").click()
+    page.locator(".message-card").get_by_text("滚动验收：补充一条议题消息。", exact=True).wait_for()
+    assert abs(timeline.evaluate("e => e.scrollTop") - reading_position) <= 1
+    back.focus()
+    back.press("Enter")
+    back.wait_for(state="hidden")
+    assert timeline.evaluate("e => e.scrollHeight - e.clientHeight - e.scrollTop") <= 2
+    page.get_by_label("公开回复内容").fill("滚动验收：在底部继续接收消息。")
+    page.locator(".composer .publish-button").click()
+    page.locator(".message-card").get_by_text("滚动验收：在底部继续接收消息。", exact=True).wait_for()
+    page.wait_for_function("""() => {
+        const e = document.querySelector('.message-timeline');
+        return e.scrollHeight - e.clientHeight - e.scrollTop <= 2;
+    }""")
+    assert not back.is_visible()
 
 
 def verify_card_bottom_collapse_control(page) -> None:
@@ -548,6 +582,7 @@ def verify_desktop(browser) -> list[str]:
     verify_fluid_discussion_width(page)
     verify_message_jump_rail(page)
     verify_card_bottom_collapse_control(page)
+    verify_docked_composer_and_jump(page)
     verify_media_preview_and_lightbox(page)
 
     verify_cycle_mode_layout(page)
@@ -660,6 +695,7 @@ def verify_mobile(browser) -> None:
     page.wait_for_load_state("networkidle")
     page.get_by_role("heading", name="支付回调幂等方案", exact=True).wait_for()
     assert page.locator(".message-jump-rail").is_hidden()
+    verify_docked_composer_and_jump(page)
     has_horizontal_overflow = page.evaluate(
         "document.documentElement.scrollWidth > document.documentElement.clientWidth"
     )
