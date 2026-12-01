@@ -80,6 +80,9 @@ def verify_docked_composer_and_jump(page) -> None:
     timeline = page.locator(".message-timeline")
     dock = page.locator(".discussion-composer-dock")
     back = page.get_by_role("button", name="回到底部", exact=True)
+    editor = dock.locator(".composer-editor")
+    assert editor.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
+    assert dock.get_by_role("button", name="Rebuttal", exact=True).count() == 0
     timeline.evaluate("e => { e.scrollTop = e.scrollHeight }")
     back.wait_for(state="hidden")
     assert abs(timeline.bounding_box()["y"] + timeline.bounding_box()["height"]
@@ -546,8 +549,7 @@ def verify_composer_image_attachment(page) -> None:
     page.wait_for_function(
         "() => (document.querySelector('textarea[placeholder^=\"写下公开结论\"]')?.value ?? '').includes('council-asset:asset_mock_upload_')"
     )
-    page.get_by_role("button", name="Critique", exact=True).click()
-    page.get_by_role("button", name="发布 Critique", exact=True).click()
+    page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     image = page.locator("img.markdown-image[alt='settlement-empty-state']")
     image.scroll_into_view_if_needed()
@@ -637,8 +639,7 @@ def verify_desktop(browser) -> list[str]:
 - 展开长回复后仍能滚到正文底部并执行收起。
 - 等待页面刷新后滚动位置不能自动反弹。"""
     )
-    page.get_by_role("button", name="Critique", exact=True).click()
-    page.get_by_role("button", name="发布 Critique", exact=True).click()
+    page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     page.get_by_text("补充验证：重复回调和乱序回调必须分别覆盖。", exact=True).wait_for()
     assert page.locator(".message-jump-step").count() == page.locator(".message-card").count()

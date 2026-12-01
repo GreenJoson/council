@@ -123,7 +123,7 @@ export function useOrchestrationState(
         confirmationBeforeCompletion: false,
         plan: mention.adapterIds.map((adapterId) => ({
           adapterId,
-          messageKind: mention.responseKind,
+          messageKind: mention.responseKind ?? "note",
           // 常规 @ 消息已发布，服务端按 ID 取正文，多 Agent 共用一次上传。
           ...(mention.instructions?.[adapterId] ? { instruction: mention.instructions[adapterId] } : {}),
           requestMessageId,

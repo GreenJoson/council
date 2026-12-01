@@ -348,8 +348,7 @@ with sync_playwright() as playwright:
     composer_value = page.get_by_placeholder("写下公开结论、证据或回应…").input_value()
     composer_asset_id = re.search(r"council-asset:(asset_[A-Za-z0-9_-]+)", composer_value).group(1)
     assert composer_asset_id != uploaded["id"]
-    page.get_by_role("button", name="Critique", exact=True).click()
-    page.get_by_role("button", name="发布 Critique", exact=True).click()
+    page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     wait_for_image_loaded(page.locator("img.markdown-image[alt='composer-upload']"))
     detail = api_request("GET", f"/api/v1/topics/{topic_id}")
@@ -658,6 +657,8 @@ with sync_playwright() as playwright:
     blind_group.locator(".blind-answer-group-status", has_text="已完成").wait_for()
     blind_cards = blind_group.locator(".message-card")
     assert blind_cards.count() == 2
+    blind_group.locator(".message-proposal", has_text="远程 Alpha 盲答方案").wait_for()
+    blind_group.locator(".message-note", has_text="远程 Beta 盲答方案").wait_for()
     # 消息卡有按序号错开的入场动画（位移），量位置前等两张卡的动画都播完。
     blind_group.evaluate(
         "group => Promise.all([...group.querySelectorAll('.message-card')]"
@@ -887,12 +888,11 @@ with sync_playwright() as playwright:
     page.get_by_placeholder("写下公开结论、证据或回应…").fill(
         "浏览器已通过 SSE 自动看到该回复。"
     )
-    page.get_by_role("button", name="Critique", exact=True).click()
-    page.get_by_role("button", name="发布 Critique", exact=True).click()
+    page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     detail = api_request("GET", f"/api/v1/topics/{topic_id}")
     assert any(
-        message["content"] == "浏览器已通过 SSE 自动看到该回复。"
+        message["kind"] == "note" and message["content"] == "浏览器已通过 SSE 自动看到该回复。"
         for message in detail["messages"]
     )
 

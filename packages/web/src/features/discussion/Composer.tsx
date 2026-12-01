@@ -8,8 +8,7 @@
  *         时同一个问题交给每位 Agent 各答一轮、答题时互相看不到（同题盲答）
  *         （召唤解析见 data/mention-parser.ts，冲突判断复用 AutoRoundsPanel 的
  *         getCreateRunBlockedReason，保持与自动轮次面板同一套互斥规则）；
- *         召唤成功时讨论消息的 kind 固定改写为 note，kind 选择器转而描述 Agent
- *         回应应呈现的类型（通过 MentionPublishRequest.responseKind 传给 App）
+ *         人工发言直接存为 note，普通 @ 回复由 Agent 随正文标记类型。
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -37,10 +36,7 @@ import {
   getCreateRunBlockedReason,
   getTopicAgentCallBlockedReason,
 } from "./AutoRoundsPanel";
-import { messageKindLabels } from "../../components/presentation";
 import { COMPOSER_IMAGE_ACCEPT, useComposerImages } from "./use-composer-images";
-
-const composerKinds: MessageKind[] = ["proposal", "critique", "rebuttal", "synthesis"];
 
 /** 引用回复种子：text 是待插入的引用文本，nonce 保证连续引用同一条消息也能重新触发插入 */
 export interface QuoteSeed {
@@ -50,14 +46,13 @@ export interface QuoteSeed {
 
 /**
  * @claude/@codex 召唤成功时随 onPublish 一起交给调用方的补充信息。
- * responseKind 是 Composer 当前选中的 kind——它此时描述的是"Agent 回应应呈现的类型"，
- * 不是这条用户消息自身的 kind（那个已经被固定为 note，随 onPublish 的第一个参数传出）。
+ * responseKind 仅供互评等指定轮次使用，普通召唤由 Agent 标记自己的回复。
  * adapterIds 有两个及以上时是同题盲答：每位 Agent 各答一轮，答题时看不到彼此这次的回答。
  */
 export interface MentionPublishRequest {
   adapterIds: string[];
   instruction: string;
-  responseKind: MessageKind;
+  responseKind?: MessageKind;
   /** 按 adapterId 覆盖各自的指令（一键互评要告诉每位 Agent 去评谁）；缺省用 instruction */
   instructions?: Readonly<Record<string, string>>;
 }
@@ -71,7 +66,7 @@ export interface ComposerProps {
   /**
    * mention 非空时：kind 固定传入 "note"（这条消息是指令性发言，不是提案本身）；
    * 调用方（App）应在公开发帖成功后额外发起一次 createRun + startRun，
-   * plan.messageKind 取 mention.responseKind，instruction 取 mention.instruction。
+   * 普通召唤启用回复自动标记。
    */
   onPublish: (kind: MessageKind, content: string, mention?: MentionPublishRequest) => Promise<boolean>;
   onJumpToBottom?: () => void;
@@ -103,7 +98,6 @@ export function Composer({
   onOpenPipelineCreate,
 }: ComposerProps) {
   const { t } = useI18n();
-  const [kind, setKind] = useState<MessageKind>("rebuttal");
   const [content, setContent] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const appliedQuoteNonceRef = useRef<number | null>(null);
@@ -350,15 +344,13 @@ export function Composer({
     const trimmed = content.trim();
     const mentionPayload: MentionPublishRequest | undefined =
       mentionStatus.kind === "ready" && mention
-        ? { adapterIds: mention.adapterIds, instruction: mention.instruction, responseKind: kind }
+        ? { adapterIds: mention.adapterIds, instruction: mention.instruction }
         : undefined;
-    // 召唤成功时，这条讨论消息本身固定记录为 note——它是"指令性发言"，
-    // 不是用户在 kind 选择器里点的那个提案类型；kind 选择器此时改为描述 Agent 回应的类型。
     const publishedContent = hasCommitAssociations
       ? buildCommitAssociationContent(trimmed, commitTargets, t("补充本次修复对应的提交记录。"))
       : trimmed;
     const published = await onPublish(
-      mentionPayload || hasCommitAssociations ? "note" : kind,
+      "note",
       publishedContent,
       mentionPayload,
     );
@@ -369,6 +361,14 @@ export function Composer({
       setIsCommitEditorOpen(false);
     }
   }
+
+  const publishLabel = isPublishing
+    ? t("发布中…")
+    : mentionStatus.kind === "ready"
+      ? t("发布并召唤 {agent}", { agent: mentionStatus.agents })
+      : hasCommitAssociations
+        ? t("发布提交记录")
+        : t("发布");
 
   return (
     <form className="composer" onSubmit={(event) => void handleSubmit(event)}>
@@ -395,26 +395,13 @@ export function Composer({
             ) : null}
           </div>
         ) : null}
-        <div className="kind-selector" aria-label={t("选择消息类型")}>
-          {composerKinds.map((candidate) => (
-            <button
-              className={`kind-option kind-${candidate} ${kind === candidate ? "active" : ""}`}
-              type="button"
-              key={candidate}
-              aria-pressed={kind === candidate}
-              onClick={() => setKind(candidate)}
-            >
-              {messageKindLabels[candidate]}
-            </button>
-          ))}
-        </div>
         <span className="shared-notice">
           <Link2 size={13} />
           {t(sync.label)}
         </span>
       </div>
 
-      <label>
+      <label className="composer-editor">
         <span className="sr-only">{t("公开回复内容")}</span>
         <textarea
           ref={textareaRef}
@@ -569,14 +556,8 @@ export function Composer({
         <p className="composer-mention-hint">
           <Bot size={13} />
           {mentionStatus.adapters.length > 1
-            ? t("{agents} 将各自独立回答（答题时看不到彼此），以 {kind} 呈现；这条召唤消息本身记录为 Note", {
-                agents: mentionStatus.agents,
-                kind: messageKindLabels[kind],
-              })
-            : t("{agent} 将以 {kind} 回应；这条召唤消息本身记录为 Note", {
-                agent: mentionStatus.agents,
-                kind: messageKindLabels[kind],
-              })}
+            ? t("{agents} 将各自独立回答", { agents: mentionStatus.agents })
+            : t("{agent} 将回复这条消息", { agent: mentionStatus.agents })}
         </p>
       ) : null}
       {mentionStatus.kind === "blocked" ? (
@@ -635,16 +616,8 @@ export function Composer({
             <span className="composer-hint">{t("⌘ Enter 快速发布")}</span>
           )}
         </div>
-        <button className="publish-button" type="submit" disabled={!canPublish}>
-          <span>
-            {isPublishing
-              ? t("发布中…")
-              : mentionStatus.kind === "ready"
-                ? t("发布并召唤 {agent}", { agent: mentionStatus.agents })
-                : hasCommitAssociations
-                  ? t("发布提交记录")
-                  : t("发布 {kind}", { kind: messageKindLabels[kind] })}
-          </span>
+        <button className="publish-button" type="submit" aria-label={publishLabel} disabled={!canPublish}>
+          <span>{publishLabel}</span>
           <Send size={16} />
         </button>
       </div>

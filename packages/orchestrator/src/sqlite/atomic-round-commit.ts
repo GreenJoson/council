@@ -1,5 +1,5 @@
 /**
- * @input  依赖：Council SQLite、冻结 Run、双 lease 与 RuntimeBinding 仓储
+ * @input  依赖：Council SQLite、冻结 Run、双 lease、自主分类的允许范围与 RuntimeBinding 仓储
  * @output 导出：Run、公开消息、cycle 发言、逻辑请求账本、session/游标和 lease 的原子提交
  * @pos    SQLiteCouncilStore 的单轮提交事务职责
  *
@@ -8,6 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { allowsReplyKind } from "../reply-kind.js";
 import { MAX_MESSAGE_CHARS } from "../constants.js";
 import {
   InvalidRunStateError,
@@ -143,7 +144,7 @@ export function commitAtomicRound(
     messageTopicId !== current.topicId ||
     desired.topicId !== current.topicId ||
     input.message.actorId !== round.actorId ||
-    input.message.kind !== round.messageKind ||
+    (input.message.kind !== round.messageKind && !allowsReplyKind(round, input.message.kind)) ||
     !round.runtimeBindingId ||
     round.runtimeBindingId !== binding.id ||
     input.bindingLease.bindingId !== binding.id ||

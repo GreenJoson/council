@@ -471,8 +471,7 @@
   opacity: 1;
 }
 
-.kind-badge,
-.kind-option {
+.kind-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -531,10 +530,6 @@
   background: var(--color-surface);
 }
 
-.discussion-composer-dock:focus-within {
-  border-top-color: var(--color-focus);
-}
-
 .composer {
   flex: none;
   /* 与消息列共用流体宽度：大屏释放表格/代码空间，正文仍由 Markdown 行长约束保护 */
@@ -555,25 +550,6 @@
 .composer-toolbar {
   justify-content: space-between;
   gap: 12px;
-}
-
-.kind-selector {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.kind-option {
-  opacity: 0.62;
-}
-
-.kind-option:hover,
-.kind-option.active {
-  opacity: 1;
-}
-
-.kind-option.active {
-  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .shared-notice {
@@ -612,6 +588,23 @@
   background: transparent;
   color: var(--color-text);
   line-height: 1.6;
+}
+
+.composer-editor {
+  margin: 8px 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-medium);
+  background: var(--color-surface);
+}
+
+.composer-editor:focus-within {
+  border-color: var(--color-focus);
+  box-shadow: inset 0 0 0 1px var(--color-focus);
+}
+
+.composer-editor textarea {
+  margin: 0;
+  padding: 8px 12px;
 }
 
 .composer textarea::placeholder {

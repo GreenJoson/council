@@ -54,11 +54,7 @@ export function useTopicActions({
   const { orchestration, workItemDelegations } = orchestrationState;
 
   /**
-   * mention 非空时是 "@claude/@codex 召唤" 语法糖：kind 此时已被 Composer 固定为 note
-   * （这条讨论消息是指令性发言，不是提案本身），发布成功后额外发起一次单轮自动 run
-   * （plan.messageKind 取 mention.responseKind，即 Agent 回应应呈现的类型，来自用户在
-   * kind 选择器里实际点的那个值）。Run 创建/启动失败不回滚已发布的消息——用诚实的错误
-   * 提示告知"消息已发布，但自动回应启动失败"，而不是让用户以为整条操作失败。
+   * 先发布人类消息，再按需启动 Agent 回复。启动失败仍保留已经发布的消息。
    */
   async function publish(
     kind: MessageKind,

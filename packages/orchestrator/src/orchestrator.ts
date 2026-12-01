@@ -2,7 +2,7 @@
  * @input  依赖：CouncilStore、AgentAdapter、状态类型与可判定错误
  * @output 导出：可分离 begin/drive、双 lease 心跳、适配器代次 fencing、显式安全失败消息的 CouncilOrchestrator 与重启分类
  * @pos    人工门、双 lease、适配器热替换、超时、重试、取消和失败恢复的唯一领域实现；
- *         同题盲答轮次（plan[].blind）按 Run 创建时间屏蔽同一 Run 里其他 Agent 的回答
+ *         普通召唤解析 Agent 的末行分类标记，同题盲答轮次（plan[].blind）按 Run 创建时间屏蔽同一 Run 里其他 Agent 的回答
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -27,6 +27,7 @@ import {
   RunStateConflictError,
   RunBusyError,
 } from "./errors.js";
+import { allowsReplyKind, readReplyKind, REPLY_KIND_INSTRUCTION } from "./reply-kind.js";
 import type { AgentAdapter, CouncilStore } from "./ports.js";
 import type { RuntimeEvent, RuntimeEventSink } from "./runtime/contracts.js";
 import type {
@@ -1057,6 +1058,7 @@ export class CouncilOrchestrator {
         run.version,
         lease,
       );
+      const autoKind = allowsReplyKind(round, "note");
       const invocation: AgentInvocation = {
         runId: waiting.id,
         topicId: waiting.topicId,
@@ -1068,12 +1070,13 @@ export class CouncilOrchestrator {
         ...(round.requestMessageId ? { requestMessageId: round.requestMessageId } : {}),
         ...(context.binding.sessionId ? { sessionId: context.binding.sessionId } : {}),
         firstTurn: context.firstTurn,
-        instruction: round.instruction,
+        instruction: autoKind ? REPLY_KIND_INSTRUCTION + "\n\n" + round.instruction : round.instruction,
         messageKind: round.messageKind,
         context: context.topic,
       };
 
       let content: string;
+      let replyKind = round.messageKind;
       let resultSessionId: string | undefined;
       let streamingTransition: Promise<void> | undefined;
       const notifyStreaming = (): void => {
@@ -1101,6 +1104,11 @@ export class CouncilOrchestrator {
         );
         await streamingTransition;
         content = result.content.trim();
+        if (autoKind) {
+          const reply = readReplyKind(content);
+          content = reply.content;
+          replyKind = reply.kind;
+        }
         resultSessionId = result.sessionId;
         if (!content) {
           const message = "Agent 返回了空的公开回复。";
@@ -1185,7 +1193,7 @@ export class CouncilOrchestrator {
           message: {
             topicId: waiting.topicId,
             actorId: round.actorId,
-            kind: round.messageKind,
+            kind: replyKind,
             content,
           },
         });

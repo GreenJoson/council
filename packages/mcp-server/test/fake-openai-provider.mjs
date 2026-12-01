@@ -56,7 +56,8 @@ function blindReply(model, messages) {
   const seesOther = text.includes(`远程 ${other} 盲答方案`);
   return text.includes("互评：")
     ? `远程 ${name} 互评：${seesOther ? "已读到" : "没读到"} ${other} 的盲答方案。`
-    : `远程 ${name} 盲答方案：${seesOther ? "看到了" : "没看到"} ${other} 的回答。`;
+    : `远程 ${name} 盲答方案：${seesOther ? "看到了" : "没看到"} ${other} 的回答。`
+      + (name === "Alpha" && text.includes("<!-- council-kind: 类型 -->") ? "\n<!-- council-kind: proposal -->" : "");
 }
 
 const server = createServer(async (request, response) => {

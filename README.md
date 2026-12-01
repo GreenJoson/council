@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.12.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.12.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -213,13 +213,17 @@ npm run desktop:install         # check, back up, replace, verify
 
 `desktop:install` refuses to replace the app if the version is unchanged or lower than the installed one, if the worktree is dirty, or if background tasks are running. The full procedure and rollback steps are in [Local release and replacement](docs/local-release.md) (Chinese).
 
-E2E requires Python 3, the Python Playwright package, and its Chromium browser. It uses temporary databases and fake agents, so a passing E2E run is not proof of live provider compatibility or model quality. See the [0.12.0 release review](docs/release-0.12.0.md).
+E2E requires Python 3, the Python Playwright package, and its Chromium browser. It uses temporary databases and fake agents, so a passing E2E run is not proof of live provider compatibility or model quality. See the [0.12.1 release review](docs/release-0.12.1.md).
 
 For contributions, describe the user-visible problem, keep changes within the owning module, run the relevant checks, and update both language READMEs plus the affected directory's `_README.md`. Never include local databases, `.env` files, credentials, or private project captures in a contribution. Detailed Chinese usage is available in the [user guide](docs/usage.md).
 
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.12.1 — 2026-12-02
+
+Post directly from the bordered discussion editor. Agents can label their own replies in the same call. Unlabelled replies and human posts appear as notes.
 
 ### 0.12.0 — 2026-12-01
 
