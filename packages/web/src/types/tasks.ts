@@ -50,6 +50,7 @@ export interface CreateTaskInput {
 }
 
 export interface UpdateTaskInput {
+  delivery?: { mode: "pr" | "acceptance"; target: string; urls: string[] };
   taskId: string;
   status: WorkItemStatus;
   expectedVersion: number;

@@ -129,17 +129,18 @@ test("CouncilDatabase 保存并分页读取共享讨论", async () => {
     assert.equal(workItems.length, 2);
     assert.equal(workItems[0]?.decisionId, decision.id);
     assert.equal(workItems[0]?.status, "pending");
-    const completed = database.updateWorkItem({
+    const completed = database.updateWorkItemAsActor({
+      verifiedDelivery: { mode: "acceptance", target: "", prs: [] },
       topicId: topic.id,
       workItemId: workItems[0]?.id ?? "",
       status: "completed",
       statusNote: "实现与测试已通过。",
       expectedVersion: 1,
-      updatedByAlias: "claude",
+      actorId: "human",
     });
     assert.equal(completed.status, "completed");
     assert.equal(completed.version, 2);
-    assert.equal(completed.updatedByActorId, "claude");
+    assert.equal(completed.updatedByActorId, "human");
     assert.ok(completed.completedAt);
     assert.throws(
       () => database.updateWorkItem({

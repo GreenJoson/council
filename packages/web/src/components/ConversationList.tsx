@@ -72,11 +72,15 @@ function taskRowStatus(task: CouncilWorkItem, run?: WorkItemDelegation) {
   if (task.status === "completed") return { label: WORK_ITEM_STATUS_LABELS.completed, rank: 4 };
   if (run && isDelegationPaused(run)) return { label: "已暂停，等待接续", rank: 2 };
   if (run?.status === "failed") return { label: "失败", rank: 2, tone: "failed" };
-  if (run?.status === "executing" || run?.status === "reviewing" || (!run && task.status === "in_progress"))
+  if (run?.status === "executing" || run?.status === "reviewing")
     return { label: "工作中", rank: 0, tone: "working" };
   if (run?.status === "queued") return { label: "等待执行", rank: 1 };
   if (run?.status === "cancelled") return { label: "已取消", rank: 2 };
   if (run?.status === "changes_requested") return { label: "审核退回", rank: 2 };
+  if (task.kind === "code" && task.source !== "pipeline" && task.delivery?.mode !== "acceptance"
+    && (task.delivery?.prs.length || task.status === "in_progress")) {
+    return { label: task.delivery?.prs.length ? "待 PR 合并" : "待关联 PR", rank: 2 };
+  }
   if (run?.status === "approved" && task.status === "in_progress") return { label: "待人工验收", rank: 2 };
   return { label: WORK_ITEM_STATUS_LABELS[task.status], rank: task.status === "blocked" ? 2 : 3 };
 }

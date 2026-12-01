@@ -47,7 +47,7 @@ if (args.includes("--input-format") && optionValue("--input-format") === "stream
     const request = JSON.parse(data.toString());
     if (request.request?.subtype !== "initialize") process.exit(1);
     process.stdout.write(JSON.stringify({ type: "control_response", response: { request_id: request.request_id,
-      subtype: "success", response: { models: [{ value: "claude-opus-router-test" }, { value: "claude-opus-test" }] } } }) + "\n");
+      subtype: "success", response: { models: [{ value: "claude-opus-router-test" }, { value: "fable[1m]", displayName: "Fable 5.2", description: "For your toughest challenges" }, { value: "claude-opus-test" }] } } }) + "\n");
   });
 }
 

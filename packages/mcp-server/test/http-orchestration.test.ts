@@ -254,6 +254,7 @@ test("真实 App 遵守 capabilities/create/list/get/start 冻结契约且断线
     assert.equal(capabilitiesResponse.status, 200);
     const capabilities = await readEnvelope<Record<string, unknown>>(capabilitiesResponse);
     assert.deepEqual(capabilities.data, {
+      agentAvatars: [],
       adapters: [{
         id: "fake",
         label: "Fake Claude",
@@ -876,7 +877,7 @@ test("产品服务将配置的消息上限传入 Agent 上下文 Store", async (
       (candidate) => candidate.status === "completed",
     );
     const boundedMessages = agent.invocations[0]?.context.messages ?? [];
-    assert.equal(boundedMessages.length, 2);
+    assert.equal(boundedMessages.filter(message => !message.memoryExcerpt).length, 2);
     assert.ok(boundedMessages.every((message) => message.content.startsWith("历史消息 ")));
   } finally {
     await harness.close();
@@ -1326,8 +1327,7 @@ test("Model Router REST 拒绝修改或删除 Claude/Codex 系统身份", async 
           }),
         },
       );
-      assert.equal(renamed.status, 400);
-      assert.match((await readEnvelope(renamed)).message, /名称与 @alias 不能修改/u);
+      assert.equal(renamed.status, 200);
 
       const realiased = await fetch(
         `${harness.baseUrl}/api/v1/settings/agents/${systemAgent.id}`,
@@ -1343,7 +1343,7 @@ test("Model Router REST 拒绝修改或删除 Claude/Codex 系统身份", async 
         },
       );
       assert.equal(realiased.status, 400);
-      assert.match((await readEnvelope(realiased)).message, /名称与 @alias 不能修改/u);
+      assert.match((await readEnvelope(realiased)).message, /@alias 不能修改/u);
 
       const removed = await fetch(
         `${harness.baseUrl}/api/v1/settings/agents/${systemAgent.id}`,

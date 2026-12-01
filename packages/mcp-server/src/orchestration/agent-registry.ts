@@ -8,6 +8,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { personaContext } from "../agent-persona.js";
 import { createHash } from "node:crypto";
 import {
   type CouncilOrchestrator,
@@ -406,6 +407,15 @@ export class AgentRegistry {
           await this.#closeAgentRuntimeBindings(agent.id, "configuration-changed");
         }
         binding = this.#ephemeralAgentFactory(agent, provider);
+        if (agent.persona) {
+          const adapter = binding.adapter;
+          binding.adapter = {
+            adapterId: adapter.adapterId,
+            invoke: (input, options) => adapter.invoke({ ...input,
+              personaContext: budget => personaContext(agent.persona, budget) }, options),
+            ...(adapter.closeBinding ? { closeBinding: (id: string) => adapter.closeBinding!(id) } : {}),
+          };
+        }
         this.#orchestrator().upsertAdapter(binding.adapter, fingerprint);
         this.#agentAdapters.set(agent.id, binding.adapter);
         this.#dynamicAdapterFingerprints.set(agent.id, fingerprint);

@@ -353,6 +353,7 @@ export class CouncilDatabase {
     /** 议题内接口传入并校验归属；任务入口省略，以 id 为准。 */
     topicId?: string;
     workItemId: string;
+    verifiedDelivery?: NonNullable<WorkItem["delivery"]>;
     status: WorkItemStatus;
     expectedVersion: number;
     statusNote?: string;
@@ -533,6 +534,11 @@ export class CouncilDatabase {
       `)
       .run(topicId, actor.actorId);
     return result.changes > 0;
+  }
+
+  pendingPullRequestTasks(): string[] {
+    return (this.#database.prepare(`SELECT id FROM work_items WHERE delivery_json IS NOT NULL AND status <> 'completed'
+      AND json_array_length(delivery_json,'$.prs') > 0`).all() as { id: string }[]).map(row => row.id);
   }
 
   getCounts(): { topics: number; messages: number; decisions: number; workItems: number } {

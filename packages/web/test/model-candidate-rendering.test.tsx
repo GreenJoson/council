@@ -67,7 +67,7 @@ describe("模型 ID 候选渲染", () => {
   it("连接返回的选项可供选择", () => {
     const markup = renderEditor(["kimi-code/k3", "kimi-code/k3-256k"]);
 
-    expect(markup).toContain('<select aria-label="模型 ID"');
+    expect(markup).toContain('<label for="model-router-agent-model">模型</label>');
     expect(markup).toContain('value="kimi-code/k3"');
     expect(markup).toContain('value="kimi-code/k3-256k"');
   });

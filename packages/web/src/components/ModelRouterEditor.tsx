@@ -35,6 +35,7 @@ import { AgentPortrait, agentAvatarOptions } from "./AgentPortrait";
 import { BrandGlyph } from "./BrandGlyph";
 
 export interface AgentDefinitionDraft {
+  persona?: AgentDefinition["persona"];
   avatarId?: string;
   displayName: string;
   slug: string;
@@ -187,6 +188,17 @@ export function AgentDefinitionEditor({
   const { t } = useI18n();
   const isBusy = busyAction !== null;
   const modelOptional = provider.protocol === "codex-cli";
+  const persona = draft.persona ?? { profession: "", personality: "", allowed: "", forbidden: "", memories: [] };
+  const modelEntries = new Map(modelDiscovery?.entries?.map(entry => [entry.id, entry]));
+  const modelLabel = (id: string) => {
+    const label = modelEntries.get(id)?.displayName;
+    if (label) return label;
+    const match = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-(\d{8}))?$/iu.exec(id);
+    if (!match) return id;
+    const family = match[1]!;
+    return family[0]!.toUpperCase() + family.slice(1) + " " + [match[2], match[3]].filter(Boolean).join(".")
+      + (match[4] ? " (" + match[4] + ")" : "");
+  };
   const savedModel = agent?.model;
   const nativeExecution = provider.protocol === "claude-cli" || provider.protocol === "codex-cli";
   const compatible = provider.protocol === "openai-compatible";
@@ -240,8 +252,7 @@ export function AgentDefinitionEditor({
             <small>{t("显示在消息卡和能力列表中的名称")}</small>
             <input
               value={draft.displayName}
-              disabled={identityLocked}
-              aria-readonly={identityLocked}
+              disabled={isBusy}
               onChange={(event) => onDraftChange({ displayName: event.target.value })}
             />
           </label>
@@ -253,26 +264,29 @@ export function AgentDefinitionEditor({
             </label>
           ) : null}
         </div>
-        <label>
-          <span>{t("模型 ID")}</span>
-          <select aria-label={t("模型 ID")} value={draft.model}
-            onChange={event => onDraftChange({ model: event.target.value })}>
-            <option value="" disabled={!modelOptional}>{modelOptional ? t("跟随 Codex CLI 默认模型") : t("请选择模型")}</option>
-            {savedModel && !modelCandidates.includes(savedModel) &&
-              <option value={savedModel}>{savedModel} · {t("已保存")}</option>}
-            {draft.model && draft.model !== savedModel && !modelCandidates.includes(draft.model) &&
-              <option value={draft.model} disabled>{draft.model} · {t("列表已更新")}</option>}
-            {modelCandidates.map(model => <option key={model} value={model}>{model}</option>)}
-          </select>
-        </label>
-        <div className="model-discovery" aria-live="polite">
-          {onRefreshModels && <button type="button" className="secondary-button compact-button" disabled={isBusy} onClick={onRefreshModels}>
-            {busyAction === "models" && <LoaderCircle className="spinner" size={14} />}
-            {busyAction === "models" ? t("正在获取模型") : t("刷新模型列表")}
-          </button>}
-          {modelDiscovery && <small>{t(modelDiscovery.status === "available"
+        <div className="model-discovery">
+          <label htmlFor="model-router-agent-model">{t("模型")}</label>
+          <div className="model-discovery-controls">
+            <select id="model-router-agent-model" value={draft.model}
+              onChange={event => onDraftChange({ model: event.target.value })}>
+              <option value="" disabled={!modelOptional}>{modelOptional ? t("跟随 Codex CLI 默认模型") : t("请选择模型")}</option>
+              {savedModel && !modelCandidates.includes(savedModel) &&
+                <option value={savedModel}>{modelLabel(savedModel)} · {t("已保存")}</option>}
+              {draft.model && draft.model !== savedModel && !modelCandidates.includes(draft.model) &&
+                <option value={draft.model} disabled>{modelLabel(draft.model)} · {t("列表已更新")}</option>}
+              {modelCandidates.map(model => <option key={model} value={model} title={modelEntries.get(model)?.description}>{modelLabel(model)}</option>)}
+            </select>
+            {onRefreshModels && <button type="button" className="secondary-button compact-button" disabled={isBusy} onClick={onRefreshModels}>
+              {busyAction === "models" && <LoaderCircle className="spinner" size={14} />}
+              {busyAction === "models" ? t("正在获取模型") : t("刷新模型列表")}
+            </button>}
+          </div>
+          <div className="model-discovery-result" role="status">
+            {modelEntries.get(draft.model)?.description && <small>{modelEntries.get(draft.model)?.description}</small>}
+            {modelDiscovery && <small>{t(modelDiscovery.status === "available"
             ? "当前连接返回 {count} 个模型" : modelDiscovery.message, { count: modelDiscovery.models.length })}</small>}
-          {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
+            {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
+          </div>
         </div>
         <label>
           <span>{t("召唤别名")}</span>
@@ -289,6 +303,29 @@ export function AgentDefinitionEditor({
             />
           </div>
         </label>
+        <details className="agent-persona-editor">
+          <summary>{t("灵魂与记忆")}</summary>
+          <fieldset className="agent-policy-fieldset" disabled={isBusy}>
+            <legend>{t("灵魂")}</legend>
+            {([["profession", "职业", 100], ["personality", "个性与表达方式", 320],
+              ["allowed", "能做的事", 320], ["forbidden", "不能做的事", 320]] as const).map(([field, label, limit]) => (
+              <label key={field}><span>{t(label)}</span>
+                <textarea aria-label={t(label)} rows={field === "profession" ? 1 : 2} maxLength={limit} value={persona[field]}
+                  onChange={event => onDraftChange({ persona: { ...persona, [field]: event.target.value } })} />
+              </label>
+            ))}
+            <small>{t("这些约定在当前执行权限内生效。")}</small>
+            <label><span>{t("长期记忆")}</span>
+              <textarea aria-label={t("长期记忆")} rows={5} value={persona.memories.join("\n")}
+                onChange={event => onDraftChange({ persona: { ...persona, memories: event.target.value.split("\n") } })} />
+            </label>
+            <label className="agent-memory-toggle"><input type="checkbox" checked={Boolean(persona.nightly)}
+              onChange={event => onDraftChange({ persona: { ...persona, nightly: event.target.checked } })} />
+              {t("每晚维护记忆")}</label>
+            {persona.nightly && <small>{t("在议题中单独发送「@{alias} 记住：内容」，将在下次维护时加入长期记忆。", { alias: draft.mentionAlias })}</small>}
+            <small>{t("每行一条，可直接添加、修改或删除。最多 20 条，每条 200 字，保存时自动去重。")}</small>
+          </fieldset>
+        </details>
         <fieldset className="agent-policy-fieldset">
           <legend>{t("Agent 职责")}</legend>
           <small>{t("决定它能在委派链中担任执行者、审核者，或两者兼任")}</small>

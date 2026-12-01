@@ -294,6 +294,8 @@ pub struct WorkItem {
     /// 来自 brief_json 列，数据库约束保证是 JSON object 或 NULL。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<serde_json::Value>,
     pub created_by_actor_id: String,
     pub created_by_snapshot: ActorSnapshot,
     pub updated_by_actor_id: String,

@@ -6,7 +6,8 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { diagnosticFailure, type AgentProbeResult, type ProviderModels } from "./model-diagnostics.js";
+import { diagnosticFailure, type AgentProbeResult, type DiscoveredModel, type ProviderModels } from "./model-diagnostics.js";
+import { normalizePersona, type AgentPersona } from "./agent-persona.js";
 import { randomUUID } from "node:crypto";
 import type { SecretStore } from "./keychain-secret-store.js";
 import {
@@ -90,6 +91,7 @@ export interface UpdateProviderInput {
 }
 
 export interface CreateAgentInput {
+  persona?: AgentPersona;
   avatarId?: string | null;
   providerId: string;
   slug: string;
@@ -102,6 +104,8 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentDefinitionInput {
+  expectedConfigRevision?: number;
+  persona?: AgentPersona;
   avatarId?: string | null;
   displayName: string;
   model: string;
@@ -279,8 +283,8 @@ function lockedSystemAgentIdentity(
 
 export class ModelRouterService {
   #tester: ModelRouterConnectionTester | undefined;
-  #localLister?: (provider: ProviderProfile) => Promise<string[]>;
-  #modelLister?: (baseUrl: string, apiKey: string) => Promise<string[]>;
+  #localLister?: (provider: ProviderProfile) => Promise<DiscoveredModel[]>;
+  #modelLister?: (baseUrl: string, apiKey: string) => Promise<DiscoveredModel[]>;
 
   constructor(
     private readonly store: ModelRouterStore,
@@ -291,9 +295,9 @@ export class ModelRouterService {
     this.#tester = tester;
   }
 
-  registerModelLister(lister: (baseUrl: string, apiKey: string) => Promise<string[]>): void { this.#modelLister = lister; }
+  registerModelLister(lister: (baseUrl: string, apiKey: string) => Promise<DiscoveredModel[]>): void { this.#modelLister = lister; }
 
-  registerLocalModelLister(lister: (provider: ProviderProfile) => Promise<string[]>): void { this.#localLister = lister; }
+  registerLocalModelLister(lister: (provider: ProviderProfile) => Promise<DiscoveredModel[]>): void { this.#localLister = lister; }
 
   async listModels(id: string): Promise<ProviderModels> {
     const provider = this.store.getProvider(id);
@@ -301,17 +305,17 @@ export class ModelRouterService {
     const checkedAt = new Date().toISOString();
     const fallback = catalogTemplateForProvider(provider)?.modelCandidates ?? [];
     try {
-      let models: string[];
+      let entries: DiscoveredModel[];
       if (provider.protocol === "openai-compatible") {
         const key = provider.credentialRef ? await this.secrets.get(provider.credentialRef) : undefined;
         if (!provider.baseUrl || !key || !this.#modelLister) invalid("请先保存 Provider 地址和 API Key。");
-        models = await this.#modelLister(provider.baseUrl, key);
+        entries = await this.#modelLister(provider.baseUrl, key);
       } else {
         if (!this.#localLister) throw Object.assign(new Error(), { diagnosticCode: "models_unsupported" });
-        models = await this.#localLister(provider);
+        entries = await this.#localLister(provider);
       }
       if (this.store.getProvider(id)?.configRevision !== provider.configRevision) conflict("Provider 配置已变化，请重新获取模型列表。");
-      return { status: "available", source: "provider", models, checkedAt, message: "模型列表来自当前 Provider；列出不代表账号已获调用权限，请保存后测试。" };
+      return { status: "available", source: "provider", models: entries.map(entry => entry.id), entries, checkedAt, message: "模型列表来自当前 Provider；列出不代表账号已获调用权限，请保存后测试。" };
     } catch (error) {
       if (error instanceof ModelRouterPublicError) throw error;
       const failure = diagnosticFailure(error);
@@ -329,6 +333,8 @@ export class ModelRouterService {
   }
 
   /** 未删除的 Agent 定义；图像委派按此挑选默认监督者。 */
+  maintainMemories(hour: number): void { this.store.maintainMemories(hour); }
+
   listAgents(): AgentDefinition[] {
     return this.store.listAgents();
   }
@@ -629,6 +635,7 @@ export class ModelRouterService {
         id,
         actorId,
         actorSlug: actorId,
+        persona: normalizePersona(input.persona),
         avatarId: input.avatarId,
         providerId: provider.id,
         slug,
@@ -654,19 +661,21 @@ export class ModelRouterService {
     const lockedIdentity = lockedSystemAgentIdentity(current.actorId);
     if (
       lockedIdentity &&
-      (
-        input.displayName.trim() !== lockedIdentity.displayName ||
-        normalizeMention(input.mentionAlias) !== lockedIdentity.mentionAlias
-      )
+      normalizeMention(input.mentionAlias) !== lockedIdentity.mentionAlias
     ) {
-      invalid("Claude/Codex 系统 Agent 的名称与 @alias 不能修改。");
+      invalid("Claude/Codex 系统 Agent 的@alias 不能修改。");
     }
-    // 仅换头像时保留模型配置修订和会话，也允许正在运行或暂时停用的 Agent 更换头像。
-    if (input.avatarId !== undefined && input.displayName === current.displayName
-      && input.model === current.model && input.mentionAlias === current.mentionAlias && input.enabled === current.enabled
+    if (input.expectedConfigRevision !== undefined && input.expectedConfigRevision !== current.configRevision) {
+      conflict("Agent 配置或记忆已更新，请重新打开后再保存。");
+    }
+    const persona = input.persona === undefined ? current.persona : normalizePersona(input.persona);
+    // 展示名称与头像独立于运行配置，历史消息继续使用当时的作者快照。
+    if (JSON.stringify(persona) === JSON.stringify(current.persona) && input.model === current.model && input.mentionAlias === current.mentionAlias && input.enabled === current.enabled
       && (input.permissionProfile ?? current.permissionProfile) === current.permissionProfile
       && (input.executionRole ?? current.executionRole) === current.executionRole) {
-      return this.store.updateAgentAvatar(id, input.avatarId, new Date().toISOString());
+      const name = normalizeName(input.displayName, "Agent 名称");
+      return this.store.updateAgentPresentation(id, name, safeShortName(name),
+        input.avatarId === undefined ? current.avatarId ?? null : input.avatarId, new Date().toISOString());
     }
     if (this.store.hasActiveRunForAgent(id)) {
       conflict("Agent 正被活动 Run 使用，不能重绑、停用或修改模型。");
@@ -684,6 +693,7 @@ export class ModelRouterService {
     try {
       return this.store.updateAgent({
         id,
+        persona,
         avatarId: input.avatarId === undefined ? current.avatarId ?? null : input.avatarId,
         displayName: normalizeName(input.displayName, "Agent 名称"),
         shortName: safeShortName(input.displayName),

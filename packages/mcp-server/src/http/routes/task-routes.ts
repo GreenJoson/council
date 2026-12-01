@@ -8,6 +8,7 @@
  */
 
 import type { Express } from "express";
+import { saveTaskDelivery } from "../../tasks/task-pull-requests.js";
 import { TaskService, type TaskDelegationPort } from "../../tasks/task-service.js";
 import { HttpError, sendSuccess } from "../responses.js";
 import {
@@ -16,6 +17,7 @@ import {
   listTasksQuerySchema,
   startTaskDelegationBodySchema,
   taskParamsSchema,
+  taskDeliverySchema,
   updateTaskBodySchema,
 } from "../schemas.js";
 import { parse, type HttpRouteContext } from "./context.js";
@@ -62,6 +64,12 @@ export function registerTaskRoutes(app: Express, context: HttpRouteContext): voi
     requireDelegation();
     const { taskId } = parse(taskParamsSchema, request.params);
     sendSuccess(response, await tasks.get(taskId));
+  });
+
+  app.put("/api/v1/tasks/:taskId/delivery", async (request, response) => {
+    const { taskId } = parse(taskParamsSchema, request.params);
+    const input = parse(taskDeliverySchema, request.body);
+    sendSuccess(response, await saveTaskDelivery(database, taskId, input.expectedVersion, input, context.config.pullRequests));
   });
 
   app.put("/api/v1/tasks/:taskId", (request, response) => {

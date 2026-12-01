@@ -102,6 +102,7 @@ export interface WorkItemRow {
   priority: number;
   project_path: string | null;
   brief_json: string | null;
+  delivery_json: string | null;
 }
 
 export interface WorkItemProgressRow {
@@ -291,6 +292,7 @@ export function workItemFromRow(row: WorkItemRow): WorkItem {
     source: row.source,
     priority: row.priority,
     ...(row.project_path ? { projectPath: row.project_path } : {}),
+    ...(row.delivery_json ? { delivery: JSON.parse(row.delivery_json) as NonNullable<WorkItem["delivery"]> } : {}),
     ...(row.brief_json === null ? {} : { brief: parseWorkItemBrief(row.brief_json) }),
     ...(row.decision_id ? { decisionId: row.decision_id } : {}),
     ...(row.parent_id ? { parentId: row.parent_id } : {}),

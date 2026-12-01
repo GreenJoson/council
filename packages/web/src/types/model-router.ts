@@ -43,7 +43,17 @@ export interface ProviderProfile {
   updatedAt: string;
 }
 
+export interface AgentPersona {
+  nightly?: boolean;
+  profession: string;
+  personality: string;
+  allowed: string;
+  forbidden: string;
+  memories: string[];
+}
+
 export interface AgentDefinition {
+  persona?: AgentPersona;
   avatarId?: string;
   id: string;
   actorId: string;
@@ -103,6 +113,7 @@ export interface UpdateProviderInput {
 }
 
 export interface CreateAgentInput {
+  persona?: AgentPersona;
   avatarId?: string | null;
   providerId: string;
   slug: string;
@@ -115,6 +126,8 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentInput {
+  expectedConfigRevision?: number;
+  persona?: AgentPersona;
   avatarId?: string | null;
   agentId: string;
   displayName: string;
@@ -138,6 +151,7 @@ export interface AgentConnectionTest {
   diagnosis?: { ok: boolean; checks: DiagnosticCheck[]; requestedModel: string; observedModel?: string };
 }
 export interface ProviderModels {
+  entries?: { id: string; displayName?: string; description?: string }[];
   status: "available" | "unsupported" | "failed";
   models: string[];
   source: "provider" | "catalog";

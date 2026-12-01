@@ -566,6 +566,7 @@ export class WorkItemRepository {
     expectedVersion: number;
     statusNote?: string;
     fixCommit?: string;
+    verifiedDelivery?: NonNullable<WorkItem["delivery"]>;
     /** 已经过 parseCouncilBrief 校验的 council-brief；省略时保留原值。 */
     brief?: Record<string, unknown>;
     actorId: string;
@@ -582,12 +583,25 @@ export class WorkItemRepository {
           "这是一个父任务，状态由子任务派生；请更新它的子任务。",
         );
       }
+      if (input.verifiedDelivery && this.#context.database.prepare(`
+        SELECT 1 FROM work_item_delegations WHERE work_item_id = ? AND status IN ('queued','executing','reviewing','changes_requested')
+        LIMIT 1`).get(input.workItemId)) throw new CouncilConflictError("委派正在执行，请在本轮结束后同步 PR。");
+      const delivery = input.verifiedDelivery ?? workItemFromRow(current).delivery;
+      if (input.status === "completed" && current.status !== "completed" && current.kind === "code" && current.source !== "pipeline") {
+        if ((!delivery?.prs.length && delivery?.mode !== "acceptance") || delivery?.prs.some(pr => pr.state !== "merged")) {
+          throw new CouncilConflictError("代码任务需要关联 PR 并全部合入目标分支。");
+        }
+        if (delivery?.mode === "acceptance" && (input.actorId !== "human" || !input.statusNote?.trim())) {
+          throw new CouncilConflictError("请由人工填写实际验收结果。");
+        }
+      }
       const actor = this.#context.activeActorById(input.actorId);
       const latestDelegation = this.#context.database.prepare(`
         SELECT completion_policy FROM work_item_delegations WHERE work_item_id = ?
         ORDER BY created_at DESC, rowid DESC LIMIT 1
       `).get(input.workItemId) as { completion_policy: string } | undefined;
       if (input.status === "completed" && latestDelegation?.completion_policy === "human"
+        && !(input.verifiedDelivery?.mode === "pr" && actor.actorId === "council")
         && (actor.actorId !== "human" || !input.statusNote?.trim())) {
         throw new CouncilConflictError("实施项需要人工填写验收证据后才能完成。");
       }
@@ -605,7 +619,7 @@ export class WorkItemRepository {
         UPDATE work_items
         SET status = ?, status_note = ?, fix_commit = ?, version = version + 1,
             updated_by_actor_id = ?, updated_by_snapshot_json = ?,
-            updated_at = ?, completed_at = ?, brief_json = COALESCE(?, brief_json)
+            updated_at = ?, completed_at = ?, brief_json = COALESCE(?, brief_json), delivery_json = COALESCE(?, delivery_json)
         WHERE id = ? AND version = ?
       `).run(
         input.status,
@@ -616,6 +630,7 @@ export class WorkItemRepository {
         now,
         completedAt,
         input.brief ? JSON.stringify(input.brief) : null,
+        input.verifiedDelivery ? JSON.stringify(input.verifiedDelivery) : null,
         input.workItemId,
         input.expectedVersion,
       );

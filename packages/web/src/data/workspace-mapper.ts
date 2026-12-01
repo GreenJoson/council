@@ -126,6 +126,7 @@ export function mapWorkItem(item: ApiWorkItem): CouncilWorkItem {
     source: item.source,
     priority: item.priority,
     ...(item.projectPath ? { projectPath: item.projectPath } : {}),
+    ...(item.delivery ? { delivery: item.delivery } : {}),
     ...(item.brief ? { brief: structuredClone(item.brief) } : {}),
     ...(item.decisionId ? { decisionId: item.decisionId } : {}),
     ...(item.parentId ? { parentId: item.parentId } : {}),

@@ -162,6 +162,11 @@ fn preserves_content_pagination_decision_and_revision_semantics() {
         .expect("work items should be created");
     assert_eq!(work_items.len(), 2);
     assert_eq!(work_items[0].status, WorkItemStatus::Pending);
+    let evidence_db = Connection::open(&database_path).expect("fixture connection");
+    let manual = "UPDATE work_items SET delivery_json=json_object('mode','acceptance','target','','prs',json_array()) WHERE id=?1";
+    evidence_db
+        .execute(manual, [&work_items[0].id])
+        .expect("manual acceptance");
     let completed = store
         .update_work_item(UpdateWorkItemInput {
             topic_id: topic.id.clone(),
@@ -170,11 +175,11 @@ fn preserves_content_pagination_decision_and_revision_semantics() {
             status_note: Some("Rust 验证通过。".into()),
             fix_commit: None,
             expected_version: 1,
-            actor_alias: CLAUDE_ALIAS.into(),
+            actor_alias: HUMAN_ALIAS.into(),
         })
         .expect("work item should update");
     assert_eq!(completed.version, 2);
-    assert_eq!(completed.updated_by_actor_id, "claude");
+    assert_eq!(completed.updated_by_actor_id, "human");
     assert!(completed.completed_at.is_some());
     assert!(matches!(
         store.update_work_item(UpdateWorkItemInput {
@@ -313,6 +318,9 @@ fn preserves_content_pagination_decision_and_revision_semantics() {
 
     // 子任务全部完成后，父任务自动结算为完成。
     for child in &children {
+        evidence_db
+            .execute(manual, [&child.id])
+            .expect("manual acceptance");
         let current = store
             .get_topic(&topic.id, 20, 0)
             .expect("detail before completing child")
@@ -326,10 +334,10 @@ fn preserves_content_pagination_decision_and_revision_semantics() {
                 topic_id: topic.id.clone(),
                 work_item_id: child.id.clone(),
                 status: WorkItemStatus::Completed,
-                status_note: None,
+                status_note: Some("已验收".into()),
                 fix_commit: Some("abc1234".into()),
                 expected_version: current.version,
-                actor_alias: CLAUDE_ALIAS.into(),
+                actor_alias: HUMAN_ALIAS.into(),
             })
             .expect("child should complete");
     }
@@ -513,7 +521,7 @@ fn opens_node_current_schema_and_preserves_cross_language_identity() {
         )
         .expect("binding triggers"),
     );
-    assert_eq!(user_version, 21);
+    assert_eq!(user_version, 22);
     assert_eq!(binding_tables, 3);
     assert_eq!(binding_triggers, 7); // 含审计追加 revision 与禁止覆盖触发器。
     drop(raw);
@@ -877,6 +885,8 @@ fn requires_fresh_human_evidence_for_delegation_acceptance() {
         Err(CouncilError::Conflict(_))
     ));
     raw.execute("UPDATE work_item_delegations SET status='approved', completed_at='2026-01-01' WHERE id='delegation-acceptance'", []).expect("reviewed delegation");
+    raw.execute("UPDATE work_items SET delivery_json=json_object('mode','acceptance','target','','prs',json_array()) WHERE id=?1", [&item.id])
+        .expect("manual acceptance fixture");
     let updated = store
         .update_work_item(UpdateWorkItemInput {
             topic_id: topic.id.clone(),
@@ -940,8 +950,8 @@ fn rejects_unmigrated_and_future_schema_versions() {
         .expect("future database")
         .execute_batch(
             "INSERT INTO schema_migrations (version, name, applied_at)
-             VALUES (22, 'future-schema', '2026-01-01T00:00:00.000Z');
-             PRAGMA user_version = 22;",
+             VALUES (23, 'future-schema', '2026-01-01T00:00:00.000Z');
+             PRAGMA user_version = 23;",
         )
         .expect("future schema fixture");
     assert!(matches!(

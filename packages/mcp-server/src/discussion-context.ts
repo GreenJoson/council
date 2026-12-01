@@ -119,7 +119,8 @@ export function buildAgentDiscussionPrompt(
   input: AgentInvocation, sink: RuntimeEventSink | undefined, prefix: string, maximum: number, overflow: () => Error,
 ): string {
   const history = input.context.messages.filter(message => message.id !== input.requestMessageId);
-  return buildDiscussionPrompt(prefix, history, maximum, overflow, (beforeChars, afterChars) => {
+  const persona = input.personaContext?.(Math.min(Math.floor(maximum / 8), maximum - prefix.length - 2));
+  return buildDiscussionPrompt(persona ? prefix + "\n\n" + persona : prefix, history, maximum, overflow, (beforeChars, afterChars) => {
     sink?.emit({
       schemaVersion: 1, type: "context.compacted", occurredAt: new Date().toISOString(),
       runId: input.runId, topicId: input.topicId, adapterId: input.adapterId, runtimeBindingId: input.runtimeBindingId,

@@ -24,6 +24,7 @@ import { KIND_LABELS, SOURCE_LABELS } from "./task-labels";
 import { TaskAssetsSection } from "./TaskAssetsSection";
 import { TaskDelegationSection } from "./TaskDelegationSection";
 import { WorktreeCleanup } from "./WorktreeCleanup";
+import { TaskDeliverySection } from "./TaskDeliverySection";
 import { TaskStatusForm } from "./TaskStatusForm";
 import { TaskTeamPanel } from "./TaskTeamPanel";
 import { useTaskDetail } from "./use-task-detail";
@@ -158,6 +159,8 @@ export function TaskDetail({
                 {t("保存失败：{message}。已重新读取最新任务，请确认后再提交。", { message: t(state.actionError.message) })}
               </p>
             ) : null}
+            {task.kind === "code" && task.source !== "pipeline" && <TaskDeliverySection key={task.id}
+              task={task} disabled={busy} onSubmit={state.updateStatus} />}
             <TaskStatusForm
               key={`${task.id}:${task.version}`}
               task={task}

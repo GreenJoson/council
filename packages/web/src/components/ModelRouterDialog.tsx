@@ -70,6 +70,7 @@ function agentDraft(agent: AgentDefinition): AgentDefinitionDraft {
   return {
     displayName: agent.displayName,
     avatarId: agent.avatarId,
+    persona: agent.persona,
     slug: agent.slug,
     model: agent.model,
     mentionAlias: agent.mentionAlias,
@@ -123,7 +124,7 @@ function findBrand(snapshot: ModelRouterSnapshot, provider: ProviderProfile | un
 }
 
 function sameAgentDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
-  return agent.avatarId === draft.avatarId && agent.displayName === draft.displayName
+  return JSON.stringify(agent.persona) === JSON.stringify(draft.persona) && agent.avatarId === draft.avatarId && agent.displayName === draft.displayName
     && agent.model === draft.model
     && agent.mentionAlias === draft.mentionAlias
     && agent.enabled === draft.enabled
@@ -333,6 +334,7 @@ export function ModelRouterDialog({
             slug: agentForm.slug,
             avatarId: agentForm.avatarId,
             displayName: agentForm.displayName,
+            persona: agentForm.persona,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
             enabled: agentForm.enabled,
@@ -341,8 +343,10 @@ export function ModelRouterDialog({
           })
         : await repository.updateAgent({
             agentId: selectedAgent?.id ?? "",
+            expectedConfigRevision: selectedAgent?.configRevision,
             ...(selectedAgent?.avatarId !== agentForm.avatarId ? { avatarId: agentForm.avatarId ?? null } : {}),
             displayName: agentForm.displayName,
+            persona: agentForm.persona,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
             enabled: agentForm.enabled,

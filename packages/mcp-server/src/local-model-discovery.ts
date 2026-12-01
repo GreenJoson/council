@@ -1,4 +1,5 @@
 /** 读取本机 CLI 初始化或 ACP 会话公开的模型目录。探测在临时目录运行，不发送用户消息。 */
+import { discoveredModel, type DiscoveredModel } from "./model-diagnostics.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,13 +18,17 @@ function object(value: unknown): Frame {
 function failure(diagnosticCode: string): Error {
   return Object.assign(new Error("读取运行时模型列表失败。"), { diagnosticCode });
 }
-function values(list: unknown, key: string): string[] {
+function values(list: unknown, key: string): DiscoveredModel[] {
   if (!Array.isArray(list)) throw failure("models_unsupported");
-  return list.map(row => object(row)[key]).filter((v): v is string =>
-    typeof v === "string" && v.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9._:/,+@-]*(?:\[1m\])?$/u.test(v));
+  return list.flatMap(item => {
+    const row = object(item);
+    const id = row[key];
+    if (typeof id !== "string" || id.length > 200 || !/^[A-Za-z0-9][A-Za-z0-9._:/,+@-]*(?:\[1m\])?$/u.test(id)) return [];
+    return [discoveredModel(id, row.displayName ?? row.name ?? row.label, row.description)];
+  });
 }
 
-export async function listLocalModels(provider: ProviderProfile, config: CouncilConfig, acp?: AcpRuntimeDefinition): Promise<string[]> {
+export async function listLocalModels(provider: ProviderProfile, config: CouncilConfig, acp?: AcpRuntimeDefinition): Promise<DiscoveredModel[]> {
   const claude = provider.protocol === "claude-cli";
   const cwd = await mkdtemp(path.join(tmpdir(), "council-models-"));
   try {
@@ -73,7 +78,7 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
     const discover = async () => {
       if (claude) {
         send({ type: "control_request", request_id: "models", request: { subtype: "initialize" } });
-        return values((await receive("models")).models, "value").filter(value => value !== "default");
+        return values((await receive("models")).models, "value").filter(model => model.id !== "default");
       }
       let id = 0;
       const request = (method: string, params: Frame) => {
@@ -95,7 +100,7 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
       }
       await request("initialize", { clientInfo });
       send({ jsonrpc: "2.0", method: "initialized" });
-      const models: string[] = [];
+      const models: DiscoveredModel[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
       do {
@@ -108,7 +113,8 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
       return models;
     };
     try {
-      return [...new Set(await Promise.race([discover(), stopped]))];
+      const entries = await Promise.race([discover(), stopped]);
+      return [...new Map(entries.map(entry => [entry.id, entry])).values()];
     } finally {
       clearTimeout(timer);
       lines.close();

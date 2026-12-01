@@ -119,6 +119,16 @@ export function parseProviderProfile(value: unknown): ProviderProfile {
   };
 }
 
+function parsePersona(value: unknown) {
+  const fields = asRecord(value, "persona");
+  if (!Array.isArray(fields.memories) || !fields.memories.every((entry): entry is string => typeof entry === "string")) {
+    throw new Error("Agent 记忆格式无效");
+  }
+  return { ...(fields.nightly === undefined ? {} : { nightly: booleanValue(fields, "nightly") }),
+    profession: stringValue(fields, "profession", true), personality: stringValue(fields, "personality", true),
+    allowed: stringValue(fields, "allowed", true), forbidden: stringValue(fields, "forbidden", true), memories: fields.memories };
+}
+
 export function parseAgentDefinition(value: unknown): AgentDefinition {
   const record = asRecord(value, "agent");
   const deletedAt = optionalString(record, "deletedAt");
@@ -137,6 +147,8 @@ export function parseAgentDefinition(value: unknown): AgentDefinition {
   return {
     id: stringValue(record, "id"),
     actorId: stringValue(record, "actorId"),
+    configRevision: typeof record.configRevision === "number" ? record.configRevision : undefined,
+    persona: record.persona === undefined ? undefined : parsePersona(record.persona),
     avatarId: optionalString(record, "avatarId"),
     providerId: stringValue(record, "providerId"),
     slug: stringValue(record, "slug"),
@@ -232,6 +244,11 @@ export function parseProviderModels(value: unknown): ProviderModels {
   const source = stringValue(record, "source") as ProviderModels["source"];
   if (!["available", "unsupported", "failed"].includes(status) || !["provider", "catalog"].includes(source)
     || !Array.isArray(record.models) || !record.models.every(value => typeof value === "string" && value.length <= 200)) throw new Error("模型列表无效");
-  return { status, source, models: record.models as string[], checkedAt: stringValue(record, "checkedAt"),
+  const entries = Array.isArray(record.entries) ? record.entries.map(value => {
+    const item = asRecord(value, "model entry");
+    return { id: stringValue(item, "id"), displayName: optionalString(item, "displayName"),
+      description: optionalString(item, "description") };
+  }) : undefined;
+  return { status, source, entries, models: record.models as string[], checkedAt: stringValue(record, "checkedAt"),
     code: optionalString(record, "code"), message: stringValue(record, "message") };
 }

@@ -297,11 +297,11 @@ def verify_system_agent_identity_lock(page) -> None:
     page.get_by_role("button", name="打开模型与 Provider 设置").click()
     dialog = page.get_by_role("dialog", name="Provider 与 Agent")
     dialog.wait_for()
-    assert dialog.get_by_label("Agent 名称").is_disabled()
+    assert dialog.get_by_label("Agent 名称").is_editable()
     assert dialog.get_by_label("召唤别名").is_disabled()
     assert dialog.get_by_role("button", name="移除 Agent", exact=True).count() == 0
     dialog.locator(".model-router-list-item", has_text="@codex").click()
-    assert dialog.get_by_label("Agent 名称").is_disabled()
+    assert dialog.get_by_label("Agent 名称").is_editable()
     assert dialog.get_by_label("召唤别名").is_disabled()
     assert dialog.get_by_role("button", name="移除 Agent", exact=True).count() == 0
 

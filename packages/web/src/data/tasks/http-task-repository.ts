@@ -84,6 +84,8 @@ export class HttpTaskRepository implements TaskRepository {
   }
 
   async updateTask(input: UpdateTaskInput): Promise<CouncilWorkItem> {
+    if (input.delivery) return requestApiData(this.#fetcher, this.#taskUrl(input.taskId, "/delivery"), parseTask,
+      jsonRequest({ expectedVersion: input.expectedVersion, ...input.delivery }, "PUT"));
     return requestApiData(
       this.#fetcher,
       this.#taskUrl(input.taskId),

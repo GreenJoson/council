@@ -38,6 +38,7 @@ import { addManagedWorktree, removeMergedWorktree, withoutNodeModules } from "./
 import { snapshotUncommittedWork } from "./delegation-workspace-snapshot.js";
 import { RuntimeAuditStore, redactAuditText } from "./runtime-audit-store.js";
 import type { CompatibleDelegationRuntime } from "./compatible-delegation-runtime.js";
+import { personaContext } from "../agent-persona.js";
 import { runDelegationRuntimeStage, type DelegationRuntimeInput } from "./delegation-runtime-stage.js";
 import { executeTeamWorker, type TeamWorkerWorkspace } from "./delegation-worker-execution.js";
 import { createInitialBaseline as establishInitialBaseline } from "./delegation-initial-baseline.js";
@@ -787,7 +788,7 @@ export class WorkItemDelegationManager {
   async #runtimeGenerate(input: DelegationRuntimeInput): Promise<RuntimeResult> {
     return runDelegationRuntimeStage(input, { claude: this.claudeRuntime, codex: this.codexRuntime,
       antigravity: this.antigravityRuntime, remote: this.compatibleRuntime, store: this.#store, provider: this.#requireDelegationProvider(input.agent), maxAttempts: this.config.maxAttempts,
-      retryDelayMs: this.config.retryDelayMs, record: (id, kind, data) => this.#recordAudit(id, kind, data),
+      maxContextChars: this.config.maxContextChars, retryDelayMs: this.config.retryDelayMs, record: (id, kind, data) => this.#recordAudit(id, kind, data),
       failureMessage: publicFailure });
   }
 
@@ -1235,7 +1236,9 @@ export class WorkItemDelegationManager {
         `执行摘要：\n${executorSummary}`,
         "代码 diff：\n",
       ].join("\n");
-      const evidence = await collectReviewEvidence(files, this.config.maxContextChars - reviewPrefix.length, async file => {
+      const reviewRoom = this.config.maxContextChars - reviewPrefix.length;
+      const profile = personaContext(supervisor.persona, Math.min(2000, reviewRoom - 2));
+      const evidence = await collectReviewEvidence(files, reviewRoom - (profile ? profile.length + 2 : 0), async file => {
         try {
           return (await this.#git(workspace.root, ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
             "--no-renames", "--unified=3", `${workspace.baseCommit}..${headCommit}`, "--", file], signal)).stdout;
@@ -1277,9 +1280,11 @@ export class WorkItemDelegationManager {
         this.#database.updateWorkItemAsActor({
           topicId: delegation.topicId,
           workItemId: delegation.workItemId,
-          status: delegation.completionPolicy === "review" ? "completed" : "in_progress",
+          status: delegation.completionPolicy === "review" && (claimed.kind !== "code" || claimed.source === "pipeline") ? "completed" : "in_progress",
           expectedVersion: claimed.version,
-          statusNote: delegation.completionPolicy === "human"
+          statusNote: claimed.kind === "code" && claimed.source !== "pipeline" && claimed.delivery?.mode !== "acceptance"
+            ? compact(`Agent 审核通过，等待 PR 合并。${evidence}`, MAX_WORK_ITEM_STATUS_NOTE_CHARS)
+            : delegation.completionPolicy === "human"
             ? compact(`Agent 审核通过，等待人工验收。${evidence}`, MAX_WORK_ITEM_STATUS_NOTE_CHARS)
             : evidence,
           fixCommit: headCommit,

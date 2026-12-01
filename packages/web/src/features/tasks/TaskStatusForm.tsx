@@ -26,7 +26,7 @@ export function TaskStatusForm({ task, latestDelegation, isSaving, disabled, onS
   const [status, setStatus] = useState<WorkItemStatus>(task.status);
   // 人工验收需要新填写的证据，不能把 Agent 摘要或旧说明预填成用户已确认的结果（与讨论页同一规则）。
   const [statusNote, setStatusNote] = useState(
-    latestDelegation?.completionPolicy === "human" && task.status !== "completed" ? "" : task.statusNote ?? "",
+    (latestDelegation?.completionPolicy === "human" || task.delivery?.mode === "acceptance") && task.status !== "completed" ? "" : task.statusNote ?? "",
   );
   const [fixCommit, setFixCommit] = useState(task.fixCommit ?? "");
   const evidenceRequired = status === "blocked" || status === "completed";
@@ -55,7 +55,9 @@ export function TaskStatusForm({ task, latestDelegation, isSaving, disabled, onS
           onChange={(event) => setStatus(event.target.value as WorkItemStatus)}
         >
           {Object.entries(WORK_ITEM_STATUS_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>{t(label)}</option>
+            <option key={value} value={value} disabled={value === "completed" && task.status !== "completed"
+              && task.kind === "code" && task.source !== "pipeline"
+              && (task.delivery?.mode !== "acceptance" || task.delivery.prs.some(pr => pr.state !== "merged"))}>{t(label)}</option>
           ))}
         </select>
       </label>

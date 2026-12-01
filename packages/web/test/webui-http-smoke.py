@@ -374,7 +374,17 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
     page.get_by_role("heading", name="Provider 与 Agent", exact=True).wait_for()
     claude_editor = page.locator(".model-router-editor", has_text="Claude")
-    claude_editor.get_by_role("combobox", name="模型 ID").select_option(
+    controls = claude_editor.locator(".model-discovery-controls")
+    controls.get_by_role("button", name="刷新模型列表").wait_for()
+    select_box, button_box = controls.evaluate("""row => [row.querySelector('select'), row.querySelector('button')].map(el => el.getBoundingClientRect().toJSON())""")
+    assert abs(select_box["y"] + select_box["height"]/2 - button_box["y"] - button_box["height"]/2) < 2, (select_box, button_box)
+    assert select_box["right"] <= button_box["left"], (select_box, button_box)
+    picker = controls.get_by_role("combobox", name="模型")
+    picker.select_option(label="Fable 5.2")
+    assert picker.input_value() == "fable[1m]"
+    claude_editor.get_by_text("For your toughest challenges", exact=True).wait_for()
+    claude_editor.get_by_label("Agent 名称").fill("Claude 审稿人")
+    claude_editor.get_by_role("combobox", name="模型").select_option(
         "claude-opus-router-test"
     )
     claude_editor.get_by_role("button", name="保存 Agent", exact=True).click()
@@ -407,6 +417,7 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="取消", exact=True).click()
     page.get_by_role("button", name="关闭模型路由", exact=True).click()
     model_router = api_request("GET", "/api/v1/settings/model-router")
+    assert next(a for a in model_router["agents"] if a["mentionAlias"] == "claude")["displayName"] == "Claude 审稿人"
     assert next(
         agent for agent in model_router["agents"] if agent["mentionAlias"] == "claude"
     )["model"] == "claude-opus-router-test"
@@ -532,7 +543,7 @@ with sync_playwright() as playwright:
     page.locator(".model-router-editor").get_by_role("button", name="添加 Agent", exact=True).click()
     adding = page.locator(".model-router-editor")
     adding.locator('label:has(input[value="panda"])').click()
-    adding.get_by_role("combobox", name="模型 ID").select_option("router-model-beta")
+    adding.get_by_role("combobox", name="模型").select_option("router-model-beta")
     adding.get_by_role("button", name="添加 Agent", exact=True).click()
     page.get_by_text("Router E2E Agent 已保存", exact=False).wait_for()
     new_agent = next(a for a in api_request("GET", "/api/v1/settings/model-router")["agents"] if a["slug"] == "router-e2e-agent")
@@ -542,6 +553,12 @@ with sync_playwright() as playwright:
     editor = page.locator(".model-router-editor")
     editor.get_by_text("当前连接返回 3 个模型", exact=True).wait_for()
     # 同一 Provider 下的 Agent 可独立换头像，重载后消息与设置读取同一持久化外观。
+    if not editor.locator(".agent-persona-editor").evaluate("el => el.open"):
+        editor.get_by_text("灵魂与记忆", exact=True).click()
+    editor.get_by_label("职业", exact=True).fill("架构审阅")
+    editor.get_by_label("不能做的事", exact=True).fill("禁止修改发布配置")
+    editor.get_by_label("长期记忆", exact=True).fill("E2E_PERSONA_ALPHA\nE2E_PERSONA_ALPHA")
+    editor.get_by_label("每晚维护记忆").check()
     editor.locator('label:has(input[value="fox"])').click()
     editor.get_by_role("button", name="保存 Agent", exact=True).click()
     page.locator(".model-router-list-item", has_text="Router Alpha").locator('img[src$="/fox.png"]').wait_for()
@@ -550,14 +567,19 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
     page.locator(".model-router-list-item", has_text="Router Alpha").click()
     assert editor.get_by_role("radio", name="狐狸", exact=True).is_checked()
+    if not editor.locator(".agent-persona-editor").evaluate("el => el.open"):
+        editor.get_by_text("灵魂与记忆", exact=True).click()
+    assert editor.get_by_label("职业", exact=True).input_value() == "架构审阅"
+    assert editor.get_by_label("长期记忆", exact=True).input_value() == "E2E_PERSONA_ALPHA"
+    assert editor.get_by_label("每晚维护记忆").is_checked()
     assert editor.locator('.model-router-editor-icon img').evaluate("im => im.complete && im.naturalWidth > 0")
     editor.get_by_text("当前连接返回 3 个模型", exact=True).wait_for()
-    assert editor.get_by_role("combobox", name="模型 ID").locator("option").evaluate_all("nodes => nodes.map(n => n.value).filter(Boolean)") == ["router-model-alpha", "router-model-beta", "unavailable-model"]
+    assert editor.get_by_role("combobox", name="模型").locator("option").evaluate_all("nodes => nodes.map(n => n.value).filter(Boolean)") == ["router-model-alpha", "router-model-beta", "unavailable-model"]
     editor.get_by_role("button", name="测试", exact=True).click()
     diagnosis = page.get_by_role("region", name="连接诊断结果", exact=True)
     diagnosis.get_by_text("reported-provider-model", exact=True).wait_for()
     diagnosis.get_by_text("项目写入权限 · 未验证", exact=True).wait_for()
-    model_input = editor.get_by_role("combobox", name="模型 ID")
+    model_input = editor.get_by_role("combobox", name="模型")
     model_input.select_option("unavailable-model")
     assert model_input.locator("option").count() == 4
     assert diagnosis.count() == 0
@@ -924,9 +946,8 @@ with sync_playwright() as playwright:
     delegation_form.get_by_label("验收标准", exact=True).fill("  ")
     assert delegation_form.get_by_role("button", name="开始执行与审核", exact=True).is_disabled()
     delegation_form.get_by_label("验收标准", exact=True).fill("人工检查提交与测试结果")
-    delegation_form.get_by_label("完成条件", exact=True).select_option("review")
     assert delegation_form.get_by_role("button", name="开始执行与审核", exact=True).is_enabled()
-    delegation_form.get_by_label("完成条件", exact=True).select_option("human")
+    assert delegation_form.get_by_label("完成条件", exact=True).is_disabled()
     if SCREENSHOT_PATH:
         page.screenshot(path=str(Path(SCREENSHOT_PATH).with_name("delegation-acceptance.png")), full_page=True)
     # 真实 HTTP -> 子进程 -> 两段改代码 -> Git 提交 -> 审核 -> 人工验收边界。
@@ -972,7 +993,7 @@ with sync_playwright() as playwright:
     page.on("pageerror", lambda error: console_errors.append(str(error)))
     page.goto(f"{WEB_URL}#/tasks/{completed['workItemId']}", wait_until="domcontentloaded")
     page.get_by_text("执行段：2/4", exact=True).wait_for()
-    page.get_by_text("Agent 审核通过，等待人工验收；请在任务状态中填写验收证据并完成。", exact=True).wait_for()
+    page.get_by_text("Agent 审核通过，任务将在全部关联 PR 合并后完成。", exact=True).wait_for()
     if SCREENSHOT_PATH:
         page.screenshot(path=str(Path(SCREENSHOT_PATH).with_name("delegation-segments.png")), full_page=True)
 
@@ -1124,8 +1145,11 @@ with sync_playwright() as playwright:
     assert not (Path(PROJECT_PATH) / "lib" / "answer.mjs").exists()
     # 人工验收在任务页完成：证据必填，保存后状态落库。
     page.goto(f"{WEB_URL}#/tasks/{direct_task['id']}", wait_until="domcontentloaded")
+    page.get_by_text("Agent 审核通过，任务将在全部关联 PR 合并后完成。", exact=True).wait_for()
+    page.get_by_label("完成依据").select_option("acceptance")
+    page.get_by_role("button", name="保存验收设置").click()
     page.get_by_text("Agent 审核通过，等待人工验收；请在任务状态中填写验收证据并完成。", exact=True).wait_for()
-    status_form = page.locator(".task-status-form")
+    status_form = page.locator(".task-status-form").filter(has=page.get_by_label("任务状态", exact=True))
     status_form.get_by_label("任务状态", exact=True).select_option("completed")
     assert status_form.get_by_role("button", name="保存进度", exact=True).is_disabled()
     status_form.get_by_label("说明", exact=True).fill("已核对两段交付提交")
@@ -1145,6 +1169,27 @@ with sync_playwright() as playwright:
     assert api_request("GET", "/api/v1/topics", None)["total"] == topics_before
     if SCREENSHOT_PATH:
         page.screenshot(path=str(Path(SCREENSHOT_PATH).with_name("direct-task-completed.png")), full_page=True)
+
+    # 以 GitHub 返回的仓库、目标分支与全部合并凭据收尾，测试仓库的 gh 替身只实现读取。
+    pr_task = api_request("POST", "/api/v1/tasks", {"projectPath": PROJECT_PATH, "title": "核对 PR 合并"})
+    endpoint = f"/api/v1/tasks/{pr_task['id']}"
+    api_expect_error("PUT", endpoint, 409, {"status": "completed", "expectedVersion": pr_task["version"], "statusNote": "Agent 已完成"})
+    link = "https://github.com/example/council-fixture/pull/"
+    binding = {"mode": "pr", "target": "main", "expectedVersion": pr_task["version"], "urls": [link+"1", link+"2"]}
+    api_expect_error("PUT", endpoint+"/delivery", 400, {**binding, "urls": ["https://github.com/example/other/pull/1"]})
+    wrong = api_request("PUT", endpoint+"/delivery", {**binding, "target": "release"})
+    assert all(pr["state"] == "wrong_base" for pr in wrong["delivery"]["prs"])
+    linked = api_request("PUT", endpoint+"/delivery", {**binding, "expectedVersion": wrong["version"]})
+    assert linked["status"] != "completed" and [p["state"] for p in linked["delivery"]["prs"]] == ["draft", "merged"]
+    (Path(PROJECT_PATH).parent/"fixture-pr-merged").touch()
+    deadline = time.monotonic()+15
+    while True:
+        synced = api_request("GET", endpoint)["task"]
+        if synced["status"] == "completed": break
+        assert time.monotonic() < deadline, synced
+        time.sleep(0.2)
+    assert synced["updatedByActorId"] == "council"
+    assert all(pr["state"] == "merged" and pr["mergedAt"] for pr in synced["delivery"]["prs"])
 
     # 在隔离测试仓库的临时分支验收清理，然后返回原分支，后续委派仍从各自基线执行。
     def fixture_git(*args):
@@ -1197,8 +1242,8 @@ with sync_playwright() as playwright:
     assert all(run["id"] in trees for run in pair)
     first_topic, first_work = parallel[0]
     current = api_request("GET", f"/api/v1/tasks/{first_work['id']}")["task"]
-    api_request("PUT", f"/api/v1/tasks/{first_work['id']}", {
-        "expectedVersion": current["version"], "status": "completed", "statusNote": "已核对交付"})
+    api_request("PUT", f"/api/v1/tasks/{first_work['id']}/delivery", {
+        "expectedVersion": current["version"], "target": "main", "mode": "pr", "urls": [link+"2"]})
     page.wait_for_function("""() => {
       const rows = [...document.querySelectorAll('.topic-row .topic-title')].map(el => el.textContent);
       return rows.indexOf('并发隔离甲') > rows.indexOf('最新但空闲') && rows.includes('最新但空闲');

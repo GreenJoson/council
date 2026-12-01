@@ -5,6 +5,7 @@
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
+import { personaContext } from "../agent-persona.js";
 import type { AntigravityRuntime } from "../antigravity-runtime.js";
 import { setTimeout as retryDelay } from "node:timers/promises";
 import type { AgentPermissionProfile } from "../agent-execution-policy.js";
@@ -38,6 +39,7 @@ interface Dependencies {
   codex: CodexRuntime;
   store: WorkItemDelegationStore;
   provider: ProviderProfile;
+  maxContextChars: number;
   maxAttempts: number;
   retryDelayMs: number;
   record: (id: string, kind: string, data: Record<string, string | number>) => void;
@@ -45,6 +47,8 @@ interface Dependencies {
 }
 export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, deps: Dependencies): Promise<{ content: string; sessionId?: string }> {
   const { delegationId: id, stage } = input;
+  const persona = personaContext(input.agent.persona, Math.min(2000, deps.maxContextChars - input.prompt.length - 2));
+  const invocation = persona ? { ...input, prompt: input.prompt + "\n\n" + persona } : input;
   const now = new Date().toISOString();
   const initial = deps.store.getPrivate(id);
   if (!initial) throw new Error("任务委派不存在。");
@@ -80,9 +84,9 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
   };
   deps.record(id, `${stage}.started`, { agentId: input.agent.id, model: input.agent.model,
     agentRevision: input.agent.configRevision, providerRevision: deps.provider.configRevision,
-    promptBytes: Buffer.byteLength(input.prompt), permission: input.permissionProfile, transportAttempt: input.transportAttempt ?? 1 });
+    promptBytes: Buffer.byteLength(invocation.prompt), permission: input.permissionProfile, transportAttempt: input.transportAttempt ?? 1 });
   try {
-    const common = { prompt: input.prompt, cwd: input.cwd, signal: input.signal,
+    const common = { prompt: invocation.prompt, cwd: input.cwd, signal: input.signal,
       permissionProfile: input.permissionProfile, onProgress: reportRuntimeProgress,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.agent.model ? { model: input.agent.model } : {}),
       ...(input.mcpServers ? { mcpServers: input.mcpServers } : {}) };
@@ -96,11 +100,11 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
       case "codex-cli": result = await deps.codex.generate(common); break;
       case "acp":
         if (deps.provider.runtimeDefinitionId !== "antigravity" || !deps.antigravity) throw new Error("当前 ACP Provider 不支持代码委派。");
-        result = await deps.antigravity.generate(input, reportRuntimeProgress);
+        result = await deps.antigravity.generate(invocation, reportRuntimeProgress);
         break;
       case "openai-compatible":
         if (!deps.remote) throw new Error("Provider 的代码执行运行时未配置。");
-        result = await deps.remote.generate(input, deps.provider, deps.store, reportRuntimeProgress,
+        result = await deps.remote.generate(invocation, deps.provider, deps.store, reportRuntimeProgress,
           bodyBytes => deps.record(id, "model.request", { stage, bodyBytes }));
         break;
       default: throw new Error("Provider 不支持代码委派。");

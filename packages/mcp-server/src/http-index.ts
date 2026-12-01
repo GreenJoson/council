@@ -8,6 +8,7 @@
  */
 
 import { createServer, type RequestListener } from "node:http";
+import { startPullRequestSync } from "./tasks/task-pull-requests.js";
 import { ServiceWorker } from "./service-worker.js";
 import { EXECUTION_DEFAULTS, loadConfig } from "./config.js";
 import { CouncilDatabase } from "./database.js";
@@ -39,6 +40,7 @@ async function main(): Promise<void> {
     let database: CouncilDatabase | undefined;
     let orchestration: ReturnType<typeof createProductionOrchestrationService> | undefined;
     let bundle: ReturnType<typeof createCouncilHttpApp> | undefined;
+    let stopPullRequestSync: (() => Promise<void>) | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
     let closing: Promise<void> | undefined;
     const shutdown = (): Promise<void> => {
@@ -46,6 +48,7 @@ async function main(): Promise<void> {
       handler = (_request, response) => { response.writeHead(503); response.end(); };
       closing = (async () => {
         if (idleTimer) clearInterval(idleTimer);
+        await stopPullRequestSync?.();
         bundle?.events.close();
         bundle?.fileView.close();
         const serverClosed = new Promise<void>(resolve => server.close(() => resolve()));
@@ -74,14 +77,22 @@ async function main(): Promise<void> {
       orchestration.attachReviewLedger(createReviewLedgerWriter(database));
       await orchestration.initialize();
       const service = orchestration;
+      const maintainMemory = () => {
+        if (config.memoryMaintenanceHour === undefined) return;
+        try { service.modelRouter?.maintainMemories(config.memoryMaintenanceHour); }
+        catch { logger.warn("memory", "记忆维护将在下次检查时重试。"); }
+      };
+      maintainMemory();
       bundle = createCouncilHttpApp(config, database, service, {
         snapshot: () => ({ protocolVersion: 1, startedAt: worker.startedAt, heartbeatAt: worker.heartbeatAt,
           activeTasks: service.activeTaskCount, idleTimeoutMs: worker.idleTimeoutMs }),
         canStop: () => worker.canStop(service.activeTaskCount),
         stop: () => { void shutdown().catch(error => logger.error("worker", "服务关闭失败", error)); },
       });
+      if (config.pullRequests) stopPullRequestSync = startPullRequestSync(database, config.pullRequests);
       handler = bundle.app;
       idleTimer = setInterval(() => {
+        maintainMemory();
         if (worker.shouldStop(service.activeTaskCount)) void shutdown();
       }, councilConfig.workerHeartbeatMs ?? EXECUTION_DEFAULTS.workerHeartbeatMs);
       idleTimer.unref();

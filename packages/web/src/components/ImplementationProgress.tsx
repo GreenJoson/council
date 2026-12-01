@@ -203,7 +203,7 @@ export function ImplementationProgress({
     setNextStatus(item.status);
     const latest = delegations.find((entry) => entry.workItemId === item.id);
     // 人工验收需要新填写的证据，不能把 Agent 摘要预填成用户已确认的结果。
-    setStatusNote(latest?.completionPolicy === "human" && item.status !== "completed" ? "" : item.statusNote ?? "");
+    setStatusNote((latest?.completionPolicy === "human" || item.delivery?.mode === "acceptance") && item.status !== "completed" ? "" : item.statusNote ?? "");
   }
 
   async function submitProgress(item: CouncilWorkItem): Promise<void> {
@@ -353,7 +353,8 @@ export function ImplementationProgress({
                       onChange={(event) => setNextStatus(event.target.value as WorkItemStatus)}
                     >
                       {Object.entries(WORK_ITEM_STATUS_LABELS).map(([status, label]) => (
-                        <option key={status} value={status}>{t(label)}</option>
+                        <option key={status} value={status} disabled={status === "completed" && item.status !== "completed" && item.kind === "code"
+                          && item.source !== "pipeline" && (item.delivery?.mode !== "acceptance" || item.delivery.prs.some(pr => pr.state !== "merged"))}>{t(label)}</option>
                       ))}
                     </select>
                     <textarea

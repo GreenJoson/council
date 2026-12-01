@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { agentPersonaSchema } from "../agent-persona.js";
 import agentAvatars from "../../resources/agent-avatars.json" with { type: "json" };
 import path from "node:path";
 import {
@@ -164,6 +165,7 @@ export const createAgentBodySchema = z
     providerId: routerIdSchema,
     slug: routerSlugSchema,
     avatarId: avatarIdSchema,
+    persona: agentPersonaSchema.optional(),
     displayName: nonBlankString(120),
     model: z.string().max(200),
     mentionAlias: routerSlugSchema,
@@ -175,7 +177,9 @@ export const createAgentBodySchema = z
 
 export const updateAgentBodySchema = z
   .object({
+    expectedConfigRevision: z.number().int().positive().optional(),
     avatarId: avatarIdSchema,
+    persona: agentPersonaSchema.optional(),
     displayName: nonBlankString(120),
     model: z.string().max(200),
     mentionAlias: routerSlugSchema,
@@ -410,6 +414,11 @@ export const startTaskDelegationBodySchema = startWorkItemDelegationBodySchema.e
 /** 任务入口的乐观更新：在议题内更新形状上增加可选 brief（仅 image 任务，服务层按 council-brief 严格校验）。 */
 export const cleanupTopicWorktreesBodySchema = z.object({ confirmed: z.literal(true) }).strict();
 export const cleanupTaskWorktreesBodySchema = cleanupTopicWorktreesBodySchema.extend({ expectedVersion: z.number().int().positive() });
+
+export const taskDeliverySchema = z.object({
+  expectedVersion: z.number().int().positive(), mode: z.enum(["pr", "acceptance"]),
+  target: z.string().trim().max(255), urls: z.array(z.string().trim().max(512)).max(50),
+}).strict();
 
 export const updateTaskBodySchema = updateWorkItemBodySchema.extend({
   brief: z.record(z.string(), z.unknown()).optional(),

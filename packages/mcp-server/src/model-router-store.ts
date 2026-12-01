@@ -61,7 +61,11 @@ export interface ProviderProfile {
   updatedAt: string;
 }
 
+import { maintainAgentMemories, resetMemoryCheckpoint } from "./agent-memory-maintenance.js";
+import type { AgentPersona } from "./agent-persona.js";
+
 export interface AgentDefinition {
+  persona?: AgentPersona;
   avatarId?: string;
   id: string;
   actorId: string;
@@ -109,6 +113,7 @@ interface ProviderRow {
 }
 
 interface AgentRow {
+  persona_json: string | null;
   avatar_id: string | null;
   id: string;
   actor_id: string;
@@ -165,6 +170,7 @@ function agentFromRow(row: AgentRow): AgentDefinition {
   return {
     id: row.id,
     actorId: row.actor_id,
+    ...(row.persona_json ? { persona: JSON.parse(row.persona_json) as AgentPersona } : {}),
     ...(row.avatar_id ? { avatarId: row.avatar_id } : {}),
     providerId: row.provider_id,
     slug: row.slug,
@@ -403,6 +409,7 @@ export class ModelRouterStore {
   }
 
   createAgent(input: {
+    persona?: AgentPersona;
     avatarId?: string | null;
     id: string;
     actorId: string;
@@ -449,8 +456,8 @@ export class ModelRouterStore {
         INSERT INTO agent_definitions (
           id, actor_id, provider_id, slug, display_name, model,
           mention_alias, enabled, config_revision, deleted_at, created_at, updated_at,
-          permission_profile, execution_role, avatar_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?)
+          permission_profile, execution_role, avatar_id, persona_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         input.actorId,
@@ -465,7 +472,9 @@ export class ModelRouterStore {
         input.permissionProfile,
         input.executionRole,
         input.avatarId ?? null,
+        JSON.stringify(input.persona) ?? null,
       );
+      if (input.persona?.nightly) resetMemoryCheckpoint(this.#database, input.id, input.now);
       this.#database.exec("COMMIT;");
     } catch (error) {
       this.#database.exec("ROLLBACK;");
@@ -474,16 +483,26 @@ export class ModelRouterStore {
     return this.getAgent(input.id) as AgentDefinition;
   }
 
-  updateAgentAvatar(id: string, avatarId: string | null, now: string): AgentDefinition {
-    const saved = this.#database.prepare(`
-      UPDATE agent_definitions SET avatar_id = ?, updated_at = ?
-      WHERE id = ? AND deleted_at IS NULL RETURNING *
-    `).get(avatarId, now, id) as unknown as AgentRow | undefined;
-    if (!saved) throw new Error("Agent 不存在或已删除。");
-    return agentFromRow(saved);
+  updateAgentPresentation(id: string, name: string, shortName: string, avatarId: string | null, now: string): AgentDefinition {
+    this.#database.exec("BEGIN IMMEDIATE;");
+    try {
+      const saved = this.#database.prepare(`
+        UPDATE agent_definitions SET display_name = ?, avatar_id = ?, updated_at = ?
+        WHERE id = ? AND deleted_at IS NULL RETURNING *
+      `).get(name, avatarId, now, id) as unknown as AgentRow | undefined;
+      if (!saved) throw new Error("Agent 不存在或已删除。");
+      this.#database.prepare("UPDATE actor_identities SET display_name = ?, short_name = ?, updated_at = ? WHERE id = ?")
+        .run(name, shortName, now, saved.actor_id);
+      this.#database.exec("COMMIT;");
+      return agentFromRow(saved);
+    } catch (error) {
+      this.#database.exec("ROLLBACK;");
+      throw error;
+    }
   }
 
   updateAgent(input: {
+    persona?: AgentPersona;
     avatarId: string | null;
     id: string;
     displayName: string;
@@ -504,31 +523,35 @@ export class ModelRouterStore {
     ];
     if (
       lockedIdentity &&
-      (
-        input.displayName !== lockedIdentity.displayName ||
-        input.mentionAlias !== lockedIdentity.mentionAlias
-      )
+      input.mentionAlias !== lockedIdentity.mentionAlias
     ) {
-      throw new Error("Claude/Codex 系统 Agent 的名称与 @alias 不能修改。");
+      throw new Error("Claude/Codex 系统 Agent 的@alias 不能修改。");
     }
     this.#database.exec("BEGIN IMMEDIATE;");
     try {
+      if (input.persona?.nightly && (!current.persona?.nightly || current.mentionAlias !== input.mentionAlias)) {
+        resetMemoryCheckpoint(this.#database, input.id, input.now);
+      }
       if (lockedIdentity) {
         this.#database.prepare(`
           UPDATE agent_definitions
-          SET model = ?, enabled = ?, permission_profile = ?, execution_role = ?, avatar_id = ?,
+          SET display_name = ?, model = ?, enabled = ?, permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?,
               config_revision = config_revision + 1, updated_at = ?
           WHERE id = ? AND actor_id = ? AND deleted_at IS NULL
         `).run(
+          input.displayName,
           input.model,
           input.enabled ? 1 : 0,
           input.permissionProfile,
           input.executionRole,
           input.avatarId,
+          JSON.stringify(input.persona) ?? null,
           input.now,
           input.id,
           current.actorId,
         );
+        this.#database.prepare("UPDATE actor_identities SET display_name = ?, short_name = ?, updated_at = ? WHERE id = ?")
+          .run(input.displayName, input.shortName, input.now, current.actorId);
         this.#database.exec("COMMIT;");
         return this.getAgent(input.id) as AgentDefinition;
       }
@@ -561,7 +584,7 @@ export class ModelRouterStore {
       this.#database.prepare(`
         UPDATE agent_definitions
         SET display_name = ?, model = ?, mention_alias = ?, enabled = ?,
-            permission_profile = ?, execution_role = ?, avatar_id = ?,
+            permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?,
             config_revision = config_revision + 1, updated_at = ?
         WHERE id = ? AND deleted_at IS NULL
       `).run(
@@ -572,6 +595,7 @@ export class ModelRouterStore {
         input.permissionProfile,
         input.executionRole,
         input.avatarId,
+        JSON.stringify(input.persona) ?? null,
         input.now,
         input.id,
       );
@@ -623,6 +647,10 @@ export class ModelRouterStore {
       throw error;
     }
     return this.getAgent(id) as AgentDefinition;
+  }
+
+  maintainMemories(hour: number): void {
+    maintainAgentMemories(this.#database, hour, id => this.hasActiveRunForAgent(id));
   }
 
   hasActiveRunForAgent(agentId: string): boolean {

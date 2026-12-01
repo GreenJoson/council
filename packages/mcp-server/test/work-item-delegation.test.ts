@@ -324,7 +324,7 @@ test("Claude 与 Codex 可双向指挥，在隔离 worktree 改代码并完成�
     try {
       const updated = verificationDatabase.listWorkItems({ topicId: topic.id })
         .find((item) => item.id === codexWorkItem.id);
-      assert.equal(updated?.status, "completed");
+      assert.equal(updated?.status, "in_progress");
       assert.equal(updated?.assigneeActorId, codex.actorId);
       assert.equal(updated?.fixCommit, headCommit);
     } finally {
@@ -366,19 +366,21 @@ test("Claude 与 Codex 可双向指挥，在隔离 worktree 改代码并完成�
     );
     const reverseDatabase = new CouncilDatabase(databasePath, 5_000);
     try {
-      const reverseItem = reverseDatabase.listWorkItems({ topicId: topic.id })
+      const original = reverseDatabase.listWorkItems({ topicId: topic.id })
         .find((item) => item.id === claudeWorkItem.id);
-      assert(reverseItem);
+      assert(original);
+      const reverseItem = reverseDatabase.updateWorkItemAsActor({ workItemId: original.id, expectedVersion: original.version,
+        status: original.status, actorId: "human", verifiedDelivery: { mode: "acceptance", target: "", prs: [] } });
       assert.equal(reverseCompleted.completionPolicy, "human");
       assert.equal(reverseItem.status, "in_progress");
       assert.throws(() => reverseDatabase.updateWorkItemAsActor({
         topicId: topic.id, workItemId: reverseItem.id, expectedVersion: reverseItem.version,
         status: "completed", statusNote: "Agent 自行声明完成", actorId: codex.actorId,
-      }), /人工填写验收证据/u);
+      }), /人工填写实际验收结果/u);
       assert.throws(() => reverseDatabase.updateWorkItemAsActor({
         topicId: topic.id, workItemId: reverseItem.id, expectedVersion: reverseItem.version,
         status: "completed", actorId: "human",
-      }), /人工填写验收证据/u);
+      }), /人工填写实际验收结果/u);
       const accepted = reverseDatabase.updateWorkItemAsActor({
         topicId: topic.id, workItemId: reverseItem.id, expectedVersion: reverseItem.version,
         status: "completed", statusNote: "人工检查目标文件内容与提交一致", actorId: "human",
@@ -521,8 +523,8 @@ test("无 HEAD 的新项目可显式建立安全基线，并从前序提交分�
     const verificationDatabase = new CouncilDatabase(databasePath, 5_000);
     try {
       const completedItems = verificationDatabase.listWorkItems({ topicId: topic.id });
-      assert.equal(completedItems.find((item) => item.id === firstItem.id)?.status, "completed");
-      assert.equal(completedItems.find((item) => item.id === secondItem.id)?.status, "completed");
+      assert.equal(completedItems.find((item) => item.id === firstItem.id)?.status, "in_progress");
+      assert.equal(completedItems.find((item) => item.id === secondItem.id)?.status, "in_progress");
     } finally {
       verificationDatabase.close();
     }

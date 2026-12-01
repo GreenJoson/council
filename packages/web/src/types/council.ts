@@ -133,7 +133,15 @@ export interface CouncilDecision {
   supersededByTopicId?: string;
 }
 
+export type PullRequestState = "draft" | "open" | "approved" | "closed" | "merged" | "wrong_base" | "changes_requested";
+export interface TaskDelivery {
+  mode: "pr" | "acceptance";
+  target: string;
+  prs: { url: string; state: PullRequestState; base: string; mergedAt?: string }[];
+}
+
 export interface CouncilWorkItem {
+  delivery?: TaskDelivery;
   id: string;
   /** v18 起直接任务不挂议题；议题内实施项总是带它。 */
   topicId?: string;

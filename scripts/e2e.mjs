@@ -228,6 +228,8 @@ function apiEnvironment(dataDirectory) {
       ROOT,
       "packages/mcp-server/test/fake-keychain.mjs",
     ),
+    COUNCIL_GH_COMMAND: path.join(dataDirectory, "fixture-gh"),
+    COUNCIL_PR_SYNC_INTERVAL_MS: "1000",
     COUNCIL_FAKE_KEYCHAIN_FILE: path.join(dataDirectory, "e2e-keychain.json"),
     COUNCIL_SQLITE_BUSY_TIMEOUT_MS: "5000",
     COUNCIL_SCHEMA_MIGRATION_MAX_ATTEMPTS: "3",
@@ -280,6 +282,14 @@ async function runHttpBrowserE2E(dataDirectory) {
   // 写入链路只使用临时项目，不依赖也不修改开发工作区。
   const projectPath = path.join(dataDirectory, "project");
   mkdirSync(projectPath);
+  writeFileSync(path.join(dataDirectory, "fixture-gh"), `#!/usr/bin/env node
+const { existsSync } = require('node:fs');
+const [action, view, number, flag, repo] = process.argv.slice(2);
+if (action !== 'pr' || view !== 'view' || flag !== '--repo' || repo !== 'github.com/example/council-fixture') process.exit(1);
+const merged = number === '2' || existsSync('../fixture-pr-merged');
+console.log(JSON.stringify({ url:'https://'+repo+'/pull/'+number, state:merged?'MERGED':'OPEN', baseRefName:'main',
+  isDraft:!merged, mergedAt:merged?'2026-01-01T12:00:00Z':null, reviewDecision:'' }));
+`, { mode: 0o700 });
   writeFileSync(path.join(projectPath, "package.json"), JSON.stringify({ name: "council", private: true }, null, 2));
   const XLSX = createRequire(path.join(ROOT, "packages/mcp-server/package.json"))("xlsx");
   const docs = path.join(projectPath, "docs");
@@ -325,7 +335,7 @@ with zipfile.ZipFile(p, "w", compression=zipfile.ZIP_DEFLATED) as archive:
   writeFileSync(path.join(projectPath, ".gitignore"), '.env\n');
   writeFileSync(path.join(projectPath, ".env"), 'COUNCIL_E2E_PRIVATE=placeholder\n');
   const gitEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null" };
-  for (const args of [["init", "-q"], ["add", "package.json", "docs", ".gitignore"], ["-c", "user.name=Council E2E", "-c", "user.email=council@localhost", "commit", "-qm", "baseline"]]) {
+  for (const args of [["init", "-q"], ["remote", "add", "origin", "https://github.com/example/council-fixture.git"], ["add", "package.json", "docs", ".gitignore"], ["-c", "user.name=Council E2E", "-c", "user.email=council@localhost", "commit", "-qm", "baseline"]]) {
     const result = spawnSync("git", args, { cwd: projectPath, env: gitEnv, encoding: "utf8" });
     if (result.status !== 0) throw new Error("无法建立隔离 E2E 项目。");
   }

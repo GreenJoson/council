@@ -141,6 +141,10 @@ test("REST API 完成议题、消息和决策 canonical 生命周期", async () 
     assert.equal(workItem?.createdByActorId, "human");
     assert(workItem);
 
+    const criteria = await fetch(`${harness.baseUrl}/api/v1/tasks/${workItem.id}/delivery`, {
+      method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ expectedVersion: workItem.version, mode: "acceptance", target: "", urls: [] }),
+    });
+    assert.equal(criteria.status, 200);
     const updateWorkItemResponse = await fetch(
       `${harness.baseUrl}/api/v1/topics/${topicId}/work-items/${workItem.id}`,
       {
@@ -149,13 +153,13 @@ test("REST API 完成议题、消息和决策 canonical 生命周期", async () 
         body: JSON.stringify({
           status: "completed",
           statusNote: "验收通过",
-          expectedVersion: workItem.version,
+          expectedVersion: workItem.version + 1,
         }),
       },
     );
     assert.equal(updateWorkItemResponse.status, 200);
     const updated = await readEnvelope<WorkItem>(updateWorkItemResponse);
-    assert.equal(updated.data?.version, 2);
+    assert.equal(updated.data?.version, 3);
     assert.ok(updated.data?.completedAt);
 
     const detailResponse = await fetch(

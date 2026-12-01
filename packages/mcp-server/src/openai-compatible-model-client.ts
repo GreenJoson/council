@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { discoveredModel, type DiscoveredModel } from "./model-diagnostics.js";
 import { observedModel } from "./model-diagnostics.js";
 
 export class OpenAICompatibleRuntimeError extends Error {
@@ -474,7 +475,7 @@ export class OpenAICompatibleModelClient {
     }
   }
 
-  async listModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  async listModels(baseUrl: string, apiKey: string): Promise<DiscoveredModel[]> {
     const signal = AbortSignal.timeout(this.timeoutMs);
     try {
       const response = await fetch(new URL("models", baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`), {
@@ -489,9 +490,13 @@ export class OpenAICompatibleModelClient {
       if (!parsed || typeof parsed !== "object" || !("data" in parsed) || !Array.isArray(parsed.data)) {
         throw new OpenAICompatibleRuntimeError("模型列表格式无效。", false, "invalid_response");
       }
-      const models = parsed.data.map(item => observedModel(item?.id));
-      if (models.some(value => !value)) throw new OpenAICompatibleRuntimeError("模型 ID 格式无效。", false, "invalid_response");
-      return [...new Set(models as string[])].sort();
+      const models = new Map<string, DiscoveredModel>();
+      for (const item of parsed.data) {
+        const id = observedModel(item?.id);
+        if (!id) throw new OpenAICompatibleRuntimeError("模型 ID 格式无效。", false, "invalid_response");
+        if (!models.has(id)) models.set(id, discoveredModel(id, item.display_name ?? item.name, item.description));
+      }
+      return [...models.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     } catch (error) {
       if (error instanceof OpenAICompatibleRuntimeError) throw error;
       throw new OpenAICompatibleRuntimeError("无法读取模型列表。", false, signal.aborted ? "timeout" : error instanceof SyntaxError ? "invalid_response" : "network_error");

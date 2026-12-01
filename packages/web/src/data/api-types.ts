@@ -10,6 +10,7 @@
 import {
   WORK_ITEM_KINDS,
   WORK_ITEM_SOURCES,
+  type TaskDelivery,
   type WorkItemKind,
   type WorkItemSource,
 } from "../types/council";
@@ -84,6 +85,7 @@ export interface ApiDecision {
 }
 
 export interface ApiWorkItem {
+  delivery?: TaskDelivery;
   id: string;
   /** v18 起直接任务没有议题；议题内接口返回的实施项仍总是带 topicId。 */
   topicId?: string;
@@ -392,6 +394,23 @@ export function parseApiDecision(value: unknown): ApiDecision {
   };
 }
 
+function parseTaskDelivery(value: unknown): TaskDelivery {
+  const data = readRecord(value, "task delivery");
+  return {
+    mode: readEnum(data, "mode", ["pr", "acceptance"] as const),
+    target: readString(data, "target"),
+    prs: readArray(data, "prs", raw => {
+      const pr = readRecord(raw, "pull request");
+      const url = readString(pr, "url");
+      if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9]\d*$/u.test(url)) throw new Error("PR 链接无效。");
+      const mergedAt = readOptionalString(pr, "mergedAt");
+      return { url, base: readString(pr, "base"),
+        state: readEnum(pr, "state", ["draft","open","approved","closed","merged","wrong_base","changes_requested"] as const),
+        ...(mergedAt ? { mergedAt } : {}) };
+    }),
+  };
+}
+
 export function parseApiWorkItem(value: unknown): ApiWorkItem {
   const record = readRecord(value, "work item");
   const createdByActorId = readString(record, "createdByActorId");
@@ -432,6 +451,7 @@ export function parseApiWorkItem(value: unknown): ApiWorkItem {
     priority: readSafeInteger(record, "priority"),
     ...(projectPath ? { projectPath } : {}),
     ...(brief ? { brief } : {}),
+    ...(record.delivery === undefined ? {} : { delivery: parseTaskDelivery(record.delivery) }),
     ...(decisionId ? { decisionId } : {}),
     ...(parentId ? { parentId } : {}),
     title: readString(record, "title"),

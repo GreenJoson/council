@@ -137,6 +137,8 @@ export interface McpCouncilConfig extends CouncilConfig {
 }
 
 export interface CouncilHttpConfig {
+  memoryMaintenanceHour?: number;
+  pullRequests?: import("./tasks/task-pull-requests.js").PullRequestConfig;
   /** loadHttpConfig 总会提供；测试夹具手工构造时缺省，由 app 按数据库目录回落。 */
   assets?: AssetConfig;
   /** 客户端配置分发（P4）；测试夹具缺省时对应路由返回 503，绝不回落到真实家目录。 */
@@ -214,7 +216,15 @@ export interface Decision {
   updatedAt: string;
 }
 
+export type PullRequestState = "draft" | "open" | "approved" | "closed" | "merged" | "wrong_base" | "changes_requested";
+export interface TaskDelivery {
+  mode: "pr" | "acceptance";
+  target: string;
+  prs: { url: string; state: PullRequestState; base: string; mergedAt?: string }[];
+}
+
 export interface WorkItem {
+  delivery?: TaskDelivery;
   id: string;
   /** v18 起可空：直接任务与流水线任务不挂议题，靠 projectPath 定位项目。 */
   topicId?: string;

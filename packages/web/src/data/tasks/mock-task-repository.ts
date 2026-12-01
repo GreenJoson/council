@@ -123,6 +123,7 @@ export class MockTaskRepository implements TaskRepository {
   }
 
   async updateTask(input: UpdateTaskInput): Promise<CouncilWorkItem> {
+    if (input.delivery) throw new Error("请连接本地 Agent Service 以保存验收设置。");
     const item = this.#requireTask(input.taskId);
     // 文案对齐服务端 work-item-repository 的更新冲突；委派冲突用 resolver 的另一句文案。
     this.#assertVersion(item, input.expectedVersion, "实施项已被其他参与者更新，请刷新后重试。");

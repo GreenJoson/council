@@ -656,6 +656,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
       model: input.model,
       mentionAlias: input.mentionAlias,
       avatarId: input.avatarId ?? undefined,
+      persona: input.persona,
       enabled: input.enabled,
       permissionProfile: input.permissionProfile,
       executionRole: input.executionRole,
@@ -671,14 +672,12 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
     const agent = this.#findAgent(input.agentId);
     if (
       (agent.actorId === "claude" || agent.actorId === "codex") &&
-      (
-        input.displayName !== agent.displayName ||
-        input.mentionAlias !== agent.mentionAlias
-      )
+      input.mentionAlias !== agent.mentionAlias
     ) {
-      throw new Error("Claude/Codex 系统 Agent 的名称与 @alias 不能修改");
+      throw new Error("Claude/Codex 系统 Agent 的@alias 不能修改");
     }
     agent.displayName = input.displayName;
+    if (input.persona !== undefined) agent.persona = structuredClone(input.persona);
     if (input.avatarId !== undefined) agent.avatarId = input.avatarId ?? undefined;
     agent.model = input.model;
     agent.mentionAlias = input.mentionAlias;

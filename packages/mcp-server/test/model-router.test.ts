@@ -914,7 +914,7 @@ test("删除 Provider 后同模板重连复活原行，重启后新 Agent 使用
   }
 });
 
-test("Claude/Codex 系统 Agent 只允许修改模型和启用状态", async () => {
+test("Claude/Codex 系统 Agent 可改名且保留固定别名", async () => {
   const fixture = await createFixture();
   try {
     const snapshot = await fixture.service.snapshot();
@@ -926,15 +926,12 @@ test("Claude/Codex 系统 Agent 只允许修改模型和启用状态", async () 
       assert(agent);
       assert.equal(agent.displayName, expected.displayName);
       assert.equal(agent.mentionAlias, expected.mentionAlias);
-      assert.throws(
-        () => fixture.service.updateAgent(agent.id, {
-          displayName: `${expected.displayName} Custom`,
-          model: agent.model,
-          mentionAlias: expected.mentionAlias,
-          enabled: agent.enabled,
-        }),
-        /名称与 @alias 不能修改/u,
-      );
+      const renamed = fixture.service.updateAgent(agent.id, {
+        displayName: `${expected.displayName} Custom`, model: agent.model,
+        mentionAlias: expected.mentionAlias, enabled: agent.enabled,
+      });
+      assert.equal(renamed.displayName, `${expected.displayName} Custom`);
+      assert.equal(renamed.configRevision, agent.configRevision);
       assert.throws(
         () => fixture.service.updateAgent(agent.id, {
           displayName: expected.displayName,
@@ -942,7 +939,7 @@ test("Claude/Codex 系统 Agent 只允许修改模型和启用状态", async () 
           mentionAlias: `${expected.mentionAlias}-custom`,
           enabled: agent.enabled,
         }),
-        /名称与 @alias 不能修改/u,
+        /@alias 不能修改/u,
       );
       assert.throws(
         () => fixture.service.removeAgent(agent.id),

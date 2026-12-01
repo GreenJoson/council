@@ -130,6 +130,8 @@ if (mode === "fresh") {
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
       ALTER TABLE agent_definitions DROP COLUMN avatar_id;
+      ALTER TABLE agent_definitions DROP COLUMN persona_json;
+      ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
       ALTER TABLE agent_definitions DROP COLUMN config_revision;
       DELETE FROM schema_migrations WHERE version >= 4;
       PRAGMA user_version = 3;
@@ -200,6 +202,8 @@ if (mode === "fresh") {
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
       ALTER TABLE agent_definitions DROP COLUMN avatar_id;
+      ALTER TABLE agent_definitions DROP COLUMN persona_json;
+      ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
     `);
     removeVersionTenProviderBinding(database);
   } finally {

@@ -271,6 +271,8 @@ export type RestartDisposition =
   | "ignore";
 
 export interface AgentInvocation {
+  /** 仅注入当前适配器的个人档案，不参与工具授权和提交目标解析。 */
+  personaContext?: (availableChars: number) => string;
   runId: string;
   topicId: string;
   roundNumber: number;

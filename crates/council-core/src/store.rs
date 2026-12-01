@@ -1,5 +1,5 @@
-//! @input 依赖：已由 Node 迁移器准备的 v21 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
-//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v21 schema（v18 任务一等化 + v19 资产库 assets/asset_links + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
+//! @input 依赖：已由 Node 迁移器准备的 v22 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
+//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v22 schema（v18 任务一等化 + v19 资产库 assets/asset_links + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
 //! @pos council.sqlite3 与 Rust 桌面调用方之间的只消费、身份失败关闭边界
 //!
 //! ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -25,7 +25,7 @@ use crate::types::{
     WorkItemSeverity, WorkItemSource, WorkItemStatus,
 };
 
-const SUPPORTED_SCHEMA_VERSION: i64 = 21;
+const SUPPORTED_SCHEMA_VERSION: i64 = 22;
 const REQUIRED_TABLES: &[&str] = &[
     "runtime_audit_events",
     "topics",
@@ -88,6 +88,7 @@ const REQUIRED_INDEXES: &[&str] = &[
 const REQUIRED_TRIGGERS: &[&str] = &[
     "trg_runtime_audit_immutable",
     "trg_runtime_audit_revision_insert",
+    "trg_work_items_pr_completion",
     "trg_work_items_delegation_acceptance",
     "trg_topics_revision_insert",
     "trg_topics_revision_update",
@@ -216,6 +217,7 @@ const WORK_ITEM_COLUMNS: &[&str] = &[
     "priority",
     "project_path",
     "brief_json",
+    "delivery_json",
 ];
 const SESSION_COLUMNS: &[&str] = &[
     "id",
@@ -269,6 +271,8 @@ const AGENT_DEFINITION_COLUMNS: &[&str] = &[
     "permission_profile",
     "execution_role",
     "avatar_id",
+    "persona_json",
+    "memory_checkpoint",
 ];
 const RUNTIME_BINDING_COLUMNS: &[&str] = &[
     "id",
@@ -992,7 +996,7 @@ const WORK_ITEM_SELECT_COLUMNS: &str = "id, topic_id, decision_id, title, detail
      updated_by_actor_id, updated_by_snapshot_json, created_at, updated_at, completed_at, \
      parent_id, sort_order, origin, severity, source_message_id, source_cycle_id, \
      review_round, fix_commit, assignee_actor_id, claimed_at, \
-     kind, source, priority, project_path, brief_json";
+     kind, source, priority, project_path, brief_json, delivery_json";
 
 #[derive(Debug)]
 struct WorkItemRow {
@@ -1026,6 +1030,7 @@ struct WorkItemRow {
     priority: i64,
     project_path: Option<String>,
     brief_json: Option<String>,
+    delivery_json: Option<String>,
 }
 
 struct ResolvedActor {
@@ -1745,7 +1750,8 @@ impl CouncilStore {
             params![input.work_item_id], |row| row.get(0),
         ).optional()?;
         if input.status == WorkItemStatus::Completed
-            && completion_policy.as_deref() == Some("human")
+            && (completion_policy.as_deref() == Some("human")
+                || current.delivery.as_ref().and_then(|d| d["mode"].as_str()) == Some("acceptance"))
             && (actor.id != "human" || !acceptance_note_supplied)
         {
             return Err(CouncilError::Conflict(
@@ -2049,6 +2055,7 @@ fn read_work_item_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkItemRow> 
         priority: row.get(27)?,
         project_path: row.get(28)?,
         brief_json: row.get(29)?,
+        delivery_json: row.get(30)?,
     })
 }
 
@@ -2353,6 +2360,12 @@ fn work_item_from_row(row: WorkItemRow) -> CouncilResult<WorkItem> {
         priority: row.priority,
         project_path: row.project_path.filter(|value| !value.is_empty()),
         brief,
+        delivery: row
+            .delivery_json
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| CouncilError::InvalidData("任务 PR 数据无效。".into()))?,
         created_by_actor_id: row.created_by_actor_id,
         created_by_snapshot,
         updated_by_actor_id: row.updated_by_actor_id,

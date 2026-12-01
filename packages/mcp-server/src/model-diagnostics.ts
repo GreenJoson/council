@@ -11,7 +11,19 @@ export interface AgentProbeResult {
   requestedModel: string;
   observedModel?: string;
 }
+export interface DiscoveredModel { id: string; displayName?: string; description?: string }
+
+/** 厂商展示文案只供界面使用；模型调用保留相互独立的原始标识。 */
+export function discoveredModel(id: string, name: unknown, description: unknown): DiscoveredModel {
+  const text = (value: unknown, limit: number) => typeof value === "string"
+    ? value.replace(/\s+/gu, " ").trim().slice(0, limit) : "";
+  const displayName = text(name, 150);
+  const detail = text(description, 300);
+  return { id, ...(displayName ? { displayName } : {}), ...(detail ? { description: detail } : {}) };
+}
+
 export interface ProviderModels {
+  entries?: DiscoveredModel[];
   status: "available" | "unsupported" | "failed";
   models: string[];
   source: "provider" | "catalog";

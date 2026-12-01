@@ -109,7 +109,10 @@ export function WorkItemDelegationPanel({
           <AgentPortrait identity={delegation.supervisorAgentId} size={16} />{supervisor?.label ?? delegation.supervisorAgentId}
           {delegation.attempt > 0 ? ` · ${t("审核轮次：{used}/{limit}", { used: delegation.attempt, limit: delegation.maxAttempts })}` : ""}
         </small>
-        {delegation.completionPolicy === "human" && delegation.status === "approved" && item.status !== "completed"
+        {item.kind === "code" && item.source !== "pipeline" && item.delivery?.mode !== "acceptance"
+          && delegation.status === "approved" && item.status !== "completed"
+          ? <p>{t("Agent 审核通过，任务将在全部关联 PR 合并后完成。")}</p>
+          : delegation.completionPolicy === "human" && delegation.status === "approved" && item.status !== "completed"
           ? <p>{t("Agent 审核通过，等待人工验收；请在任务状态中填写验收证据并完成。")}</p> : null}
         <p>{t("本次执行权限：{permission}", { permission: t(delegation.permissionProfile === "danger_full_access" ? "完全控制" : "工作区写入") })}</p>
         <DelegationExecutionProgress delegation={delegation} />
@@ -201,8 +204,8 @@ export function WorkItemDelegationPanel({
       )}
       <label className="delegation-completion-policy">
         <span>{t("完成条件")}</span>
-        <select aria-label={t("完成条件")} value={completionPolicy} onChange={(event) => setCompletionPolicy(event.target.value as "human" | "review")}>
-          <option value="human">{t("审核通过后，人工验收")}</option>
+        <select disabled={item.kind === "code" && item.source !== "pipeline"} aria-label={t("完成条件")} value={completionPolicy} onChange={(event) => setCompletionPolicy(event.target.value as "human" | "review")}>
+          <option value="human">{t(item.kind === "code" && item.source !== "pipeline" && item.delivery?.mode !== "acceptance" ? "全部 PR 合并" : "审核通过后，人工验收")}</option>
           <option value="review">{t("以 Agent 审核通过为完成条件")}</option>
         </select>
       </label>

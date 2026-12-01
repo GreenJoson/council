@@ -29,6 +29,10 @@ const envSchema = z
     COUNCIL_SQLITE_BUSY_TIMEOUT_MS: positiveInteger,
     COUNCIL_SCHEMA_MIGRATION_MAX_ATTEMPTS: positiveInteger,
     COUNCIL_DEFAULT_MESSAGE_LIMIT: positiveInteger.max(MAX_LIST_LIMIT),
+    COUNCIL_MEMORY_MAINTENANCE_HOUR: z.coerce.number().int().min(0).max(23).default(22),
+    COUNCIL_GH_COMMAND: z.string().trim().min(1).default("gh"),
+    COUNCIL_PR_SYNC_INTERVAL_MS: timerInteger.default(300000),
+    COUNCIL_PR_TIMEOUT_MS: timerInteger.default(15000),
     COUNCIL_HTTP_HOST: z.string().trim().min(1).max(253),
     COUNCIL_HTTP_PORT: positiveInteger.max(65_535),
     COUNCIL_HTTP_CORS_ORIGINS_JSON: z.string().trim().min(1),
@@ -131,6 +135,8 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env): CouncilHtt
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
   return {
+    memoryMaintenanceHour: parsed.data.COUNCIL_MEMORY_MAINTENANCE_HOUR,
+    pullRequests: { command: parsed.data.COUNCIL_GH_COMMAND, intervalMs: parsed.data.COUNCIL_PR_SYNC_INTERVAL_MS, timeoutMs: parsed.data.COUNCIL_PR_TIMEOUT_MS },
     filePreview: loadProjectFilePreviewConfig(env),
     assets: loadAssetConfig(env, dataDir),
     clientConfig: loadClientConfigSettings(env, dataDir),

@@ -138,6 +138,7 @@ export const FROZEN_LEGACY_V1_SCHEMA_SHA256 =
   "58ca9009ad42908be3d17391134f30650681d06d39b471a0921c08f57f409228";
 
 export const REQUIRED_REVISION_TRIGGERS = [
+  "trg_work_items_pr_completion",
   "trg_runtime_audit_revision_insert",
   "trg_runtime_audit_immutable",
   "trg_work_items_delegation_acceptance",

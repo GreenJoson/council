@@ -51,6 +51,7 @@ function blindReply(model, messages) {
     return undefined;
   }
   const name = model === "router-model-beta" ? "Beta" : "Alpha";
+  if (text.includes("E2E_PERSONA_ALPHA") !== (name === "Alpha")) return "Agent 档案未隔离";
   const other = name === "Beta" ? "Alpha" : "Beta";
   const seesOther = text.includes(`远程 ${other} 盲答方案`);
   return text.includes("互评：")
