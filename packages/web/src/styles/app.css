@@ -823,7 +823,7 @@ button.sync-offline:hover {
 }
 
 /* ===== 偏好对话框 ===== */
-.preferences-dialog {
+.create-topic-dialog.preferences-dialog {
   width: min(460px, calc(100vw - 32px));
 }
 
@@ -831,6 +831,7 @@ button.sync-offline:hover {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  padding: clamp(16px, 4vw, 22px);
 }
 
 .preference-row {
@@ -840,10 +841,12 @@ button.sync-offline:hover {
   gap: 16px;
 }
 
-.preference-label {
+.preferences-body .preference-label {
   display: grid;
   gap: 3px;
   min-width: 0;
+  color: var(--color-text);
+  font-size: inherit;
   font-weight: 500;
 }
 
@@ -853,7 +856,8 @@ button.sync-offline:hover {
   font-weight: 400;
 }
 
-.preference-number {
+.preferences-body .preference-number {
+  flex: none;
   width: 72px;
   height: 34px;
   padding: 0 10px;
@@ -868,6 +872,23 @@ button.sync-offline:hover {
 .preference-number:focus {
   border-color: var(--color-focus);
   outline: 0;
+}
+
+@media (max-width: 440px) {
+  .preference-row:has(.segment-control) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .preferences-body .segment-control {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .preferences-body .segment-option {
+    padding-inline: 6px;
+  }
 }
 
 .discussion-panel {
