@@ -67,6 +67,7 @@ export interface TopicSummary {
   id: string;
   title: string;
   status: TopicStatus;
+  updatedAt?: string;
   updatedLabel: string;
   unreadCount?: number;
   /**

@@ -16,6 +16,7 @@ import type {
   Participant,
   TopicStatus,
 } from "../types/council";
+import { AgentPortrait } from "./AgentPortrait";
 import { useI18n } from "../i18n/I18nProvider";
 
 export function participantFromActorSnapshot(
@@ -136,7 +137,7 @@ export function AgentAvatar({ agent, participant, size = "medium" }: AgentAvatar
       title={name}
       aria-label={name}
     >
-      {shortName}
+      <AgentPortrait identity={agent} size={size === "small" ? 21 : 27}>{shortName}</AgentPortrait>
     </span>
   );
 }

@@ -25,9 +25,19 @@ Claude 的“工作区写入”使用 `acceptEdits`，Bash 等操作仍可能需
 
 操作权限不等于账号认证。最终 OAuth 过期或 401 会归类为认证失败，即使本次运行早先出现过工具审批拒绝。先在终端运行 `claude auth login`，完成登录后再显式接续；增大执行权限不能修复过期登录。历史失败记录保留当时的分类，不追改旧审计。
 
+## 兼容 API 改码与记忆
+
+任务页的单项代码委派默认勾选「直接按任务说明开工，完成后独立审核」。取消勾选可让审核者先生成详细实施指令。已有 API 调用不传 `useTaskBrief` 时沿用前置实施指令。执行记录显示阶段指令字节数及首个运行事件的耗时；兼容 API 额外记录每次序列化 POST 正文的 UTF-8 字节数。CLI 实际发给厂商的网络包由 CLI 管理。
+
+在模型设置中为支持 Chat Completions 工具调用的 Agent 选择执行者或复合职责，再选择工作区执行。到任务页委派，选择另一位审核者。执行者可以在隔离工作区新建文本文件，用唯一匹配的原文替换内容。需要在任务内运行构建或测试命令时选择 CLI 执行者。API 执行者、CLI 执行者共用 Git 扫描、交付提交、审核和人工验收流程。
+
+API 每次请求都需要自行携带上下文。编辑完成后，Council 只把路径、操作、文件字节数和 SHA-256 送回模型。模型可按行重读当前版本。执行段内已消费的长读取结果折叠为有界摘录；每段始终保留当前任务与验收标准。最近成功编辑的回执按路径去重，写进委派的 SQLite 私有检查点，其序列化字符预算为 `COUNCIL_MAX_CONTEXT_CHARS` 的十六分之一。超出时移除最旧条目。接续时可据此找到上次写入的文件，真实版本仍以当前工作区为准。原生 CLI 在同一会话接续时可复用已有实施指令，新会话仍收到完整指令。原生会话接续和独立审核均保留任务、约束、已接受决策和验收标准，省略已消费的背景。审核 diff 与阶段指令共用同一字符预算。
+
+Orca 在 ACP 会话中发送压缩命令并消费压缩事件，恢复时按已保存的厂商会话身份选择启动参数。T3 Code 在符合缓存窗口和上下文条件的空闲 Claude 会话上触发压缩，跨会话交接则按预算选择历史条目并保留回读线索。Council 的任务以 Git 提交和独立审核作为交付依据，普通兼容 API 通过检查点和文件回执接续。参考 [Orca 的压缩事件实现](https://github.com/stablyai/orca/blob/aa7691f73aa8a758b11a862f4bfc41e8213ff783/src/main/acp/turns/acp-compaction-turn.ts)、[T3 Code 的空闲压缩条件](https://github.com/pingdotgg/t3code/blob/8eac85d87ce9d5a4c23d7ac1f02808ecf89bd110/apps/server/src/orchestration-v2/IdleCompaction.ts)和[有界历史交接](https://github.com/pingdotgg/t3code/blob/8eac85d87ce9d5a4c23d7ac1f02808ecf89bd110/apps/server/src/orchestration-v2/ContextHandoffDelivery.ts)。
+
 ## 委派前的模型诊断
 
-设置页的模型发现遵循 [OpenAI Models 列表协议](https://developers.openai.com/api/reference/resources/models/methods/list)，请求目标始终是已保存的 Provider，响应大小和超时复用现有模型客户端预算，不跟随重定向。404/405/501 明确标为不支持；认证、限流或无效响应显示失败，不伪装为列表刷新成功。模型 ID 保留自由输入，列出模型不等于账号获权。
+设置页的模型发现遵循 [OpenAI Models 列表协议](https://developers.openai.com/api/reference/resources/models/methods/list)，请求目标始终是已保存的 Provider，响应大小和超时复用现有模型客户端预算，不跟随重定向。404/405/501 明确标为不支持；认证、限流或无效响应显示失败，不伪装为列表刷新成功。前端自动加载模型下拉列表，保留已保存的值。Claude 读取初始化控制响应，Codex 分页读取 `model/list`，ACP 读取会话选项或旧版模型列表。账号调用权限由连接测试验证。
 
 `POST /api/v1/settings/providers/:providerId/actions/models` 返回来源、检查时间及列表；`POST /api/v1/settings/agents/:agentId/actions/test` 返回分阶段诊断。诊断不读取项目：原生 CLI 在新建临时目录中只读核对随机验证文件，API 发起最小文本请求，ACP 只做现有会话握手。请求模型与上游声明的模型名分开展示，没有返回时标记未知，绝不以模型自述补造。工具或写入权限未验证时显式显示，完整交付仍须通过实施、审核和验收。
 

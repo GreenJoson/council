@@ -56,6 +56,10 @@ export class RuntimeAuditStore implements RuntimeEventSink {
     // 文本草稿只经 SSE 展示。ACP used 是上下文占用，不能冒充计费用量。
     if (event.type === "text.updated" || event.type === "usage.updated") return;
     const data: AuditEvent["data"] = { agentId: event.adapterId, bindingId: event.runtimeBindingId };
+    if (event.type === "context.compacted") {
+      data.beforeChars = event.beforeChars;
+      data.afterChars = event.afterChars;
+    }
     if ("toolName" in event) {
       data.toolName = event.toolName;
       data.callId = event.callId;

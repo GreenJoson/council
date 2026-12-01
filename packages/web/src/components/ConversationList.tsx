@@ -28,7 +28,9 @@ import { STAGE_LABELS, STAGE_STATUS_LABELS, TEMPLATE_LABELS } from "../features/
 import { KIND_LABELS } from "../features/tasks/task-labels";
 import { useI18n } from "../i18n/I18nProvider";
 import type { CouncilWorkItem, ProjectSummary, TopicSummary } from "../types/council";
+import type { ProjectActivity, WorkItemDelegation } from "../types/orchestration";
 import type { PipelineSummary } from "../types/pipelines";
+import { isDelegationPaused } from "./DelegationExecutionProgress";
 import { WORK_ITEM_STATUS_LABELS } from "./ImplementationProgress";
 import { StatusBadge } from "./presentation";
 
@@ -47,7 +49,9 @@ const STREAM_PREVIEW_LIMIT = 5;
 export interface ConversationListProps {
   project: ProjectSummary;
   topics: TopicSummary[];
+  activity?: ProjectActivity;
   tasks: CouncilWorkItem[];
+  latestDelegations?: ReadonlyMap<string, WorkItemDelegation>;
   pipelines: PipelineSummary[];
   route: WorkspaceRoute;
   selectedTopicId: string;
@@ -62,6 +66,19 @@ export interface ConversationListProps {
   onChooseProject?: () => Promise<void>;
   onChooseLogLibrary?: () => Promise<void>;
   onSelectRecentProject?: (path: string) => Promise<void>;
+}
+
+function taskRowStatus(task: CouncilWorkItem, run?: WorkItemDelegation) {
+  if (task.status === "completed") return { label: WORK_ITEM_STATUS_LABELS.completed, rank: 4 };
+  if (run && isDelegationPaused(run)) return { label: "已暂停，等待接续", rank: 2 };
+  if (run?.status === "failed") return { label: "失败", rank: 2, tone: "failed" };
+  if (run?.status === "executing" || run?.status === "reviewing" || (!run && task.status === "in_progress"))
+    return { label: "工作中", rank: 0, tone: "working" };
+  if (run?.status === "queued") return { label: "等待执行", rank: 1 };
+  if (run?.status === "cancelled") return { label: "已取消", rank: 2 };
+  if (run?.status === "changes_requested") return { label: "审核退回", rank: 2 };
+  if (run?.status === "approved" && task.status === "in_progress") return { label: "待人工验收", rank: 2 };
+  return { label: WORK_ITEM_STATUS_LABELS[task.status], rank: task.status === "blocked" ? 2 : 3 };
 }
 
 function pathBasename(path: string): string {
@@ -114,7 +131,9 @@ function TopicProgressPill({
 export function ConversationList({
   project,
   topics,
+  activity,
   tasks,
+  latestDelegations,
   pipelines,
   route,
   selectedTopicId,
@@ -181,8 +200,25 @@ export function ConversationList({
   const activeFilter: StreamFilter =
     route.view === "tasks" ? "tasks" : route.view === "pipelines" ? "pipelines" : localFilter;
   const query = searchQuery.trim().toLowerCase();
-  const matchedTasks = tasks.filter((task) => matchesQuery(task.title, query));
+  const matchedTasks = tasks.filter(task => matchesQuery(task.title, query))
+    .map(task => ({ task, status: taskRowStatus(task, latestDelegations?.get(task.id)) }))
+    .sort((a, b) => a.status.rank - b.status.rank);
   const matchedPipelines = pipelines.filter((pipeline) => matchesQuery(pipeline.title, query));
+  const jobs = new Map(activity?.workingTopics?.map(job => [job.topicId, job]));
+  const attention = new Set(activity?.attentionTopicIds);
+  const inProgress = new Set(tasks.filter(task => task.status === "in_progress").map(task => task.topicId));
+  const rankedTopics = topics.map(topic => {
+    const job = jobs.get(topic.id);
+    const progress = topic.workItemProgress;
+    const done = Boolean(progress?.total && progress.completed === progress.total && !progress.openBlockingFindings);
+    let rank = 4;
+    if (topic.status === "closed") rank = 5;
+    else if (job) rank = job.running ? 0 : 1;
+    else if (done) rank = 5;
+    else if (attention.has(topic.id) || progress?.blocked) rank = 2;
+    else if (inProgress.has(topic.id)) rank = 3;
+    return { topic, job, rank, timestamp: job?.startedAt ?? topic.updatedAt ?? "" };
+  }).sort((a, b) => a.rank - b.rank || b.timestamp.localeCompare(a.timestamp));
   const showsTopics = activeFilter === "all" || activeFilter === "topics";
   const visibleTasks = activeFilter === "tasks"
     ? matchedTasks
@@ -347,10 +383,11 @@ export function ConversationList({
       <div className="topic-list-scroll">
         <div className="topic-list" role="list">
           {showsTopics
-            ? topics.map((topic) => (
+            ? rankedTopics.map(({ topic, job, rank }) => (
               <div role="listitem" key={`topic:${topic.id}`}>
                 <button
                   className={`topic-row ${topic.id === selectedTopicId ? "selected" : ""}`}
+                  aria-current={route.view === "discussion" && topic.id === selectedTopicId ? "page" : undefined}
                   type="button"
                   onClick={() => {
                     onSelectTopic(topic.id);
@@ -358,7 +395,8 @@ export function ConversationList({
                   }}
                 >
                   <span className="topic-title">{topic.title}</span>
-                  <StatusBadge status={topic.status} />
+                  {job && rank <= 1 ? <span className="status-badge status-discussing">{t(job?.running ? "运行中" : "排队中")}</span>
+                    : <StatusBadge status={topic.status} />}
                   <span className="topic-updated">{topic.updatedLabel}</span>
                   <TopicProgressPill progress={topic.workItemProgress} />
                 </button>
@@ -366,7 +404,7 @@ export function ConversationList({
             ))
             : null}
 
-          {visibleTasks.map((task) => {
+          {visibleTasks.map(({ task, status }) => {
             const selected = route.view === "tasks" && route.taskId === task.id;
             return (
               <div role="listitem" key={`task:${task.id}`}>
@@ -380,7 +418,7 @@ export function ConversationList({
                   <span className="stream-row-body">
                     <span className="topic-title">{task.title}</span>
                     <span className="stream-row-meta">
-                      {t(KIND_LABELS[task.kind])} · {t(WORK_ITEM_STATUS_LABELS[task.status])}
+                      {t(KIND_LABELS[task.kind])} · <span className={status.tone && `task-status-${status.tone}`}>{t(status.label)}</span>
                     </span>
                   </span>
                 </a>

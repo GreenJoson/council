@@ -7,6 +7,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "./AgentPortrait";
 import { DelegationExecutionProgress, delegationStatusLabel, isDelegationPaused } from "./DelegationExecutionProgress";
 import { DelegationRecoveryActions } from "./DelegationRecoveryActions";
 import { DelegationDeliveryEvidence } from "./DelegationDeliveryEvidence";
@@ -103,9 +104,9 @@ export function WorkItemDelegationPanel({
       <div className={`work-item-delegation-state is-${isDelegationPaused(delegation) ? "paused" : delegation.status}`}>
         <span><Bot size={13} /><strong>{t(delegationStatusLabel(delegation))}</strong></span>
         <small>
-          {executing?.label ?? delegation.executorAgentId}
+          <AgentPortrait identity={delegation.executorAgentId} size={16} />{executing?.label ?? delegation.executorAgentId}
           {" → "}
-          {supervisor?.label ?? delegation.supervisorAgentId}
+          <AgentPortrait identity={delegation.supervisorAgentId} size={16} />{supervisor?.label ?? delegation.supervisorAgentId}
           {delegation.attempt > 0 ? ` · ${t("审核轮次：{used}/{limit}", { used: delegation.attempt, limit: delegation.maxAttempts })}` : ""}
         </small>
         {delegation.completionPolicy === "human" && delegation.status === "approved" && item.status !== "completed"

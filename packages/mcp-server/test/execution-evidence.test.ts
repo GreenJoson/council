@@ -19,6 +19,7 @@ import { migrateCouncilSchema } from "../src/schema-migrator.js";
  * 所以这里用 CREATE TABLE AS 只保留 v17 列与数据，触发器/索引用同名占位对象。
  */
 function downgradeTaskTablesToV17(raw: DatabaseSync): void {
+  raw.exec("ALTER TABLE agent_definitions DROP COLUMN avatar_id");
   raw.exec(`
     DROP TABLE task_workers;
     DROP TABLE task_teams;

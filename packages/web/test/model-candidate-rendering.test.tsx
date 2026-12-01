@@ -1,7 +1,7 @@
 /**
  * @input  依赖：AgentDefinitionEditor、目录候选模型列表
- * @output 导出：模型 ID 输入框把目录候选渲染成 datalist 的回归测试
- * @pos    防止候选模型退回成纯手填，也防止空候选时留下空的 list 引用
+ * @output 导出：模型选择控件与已保存配置 的回归测试
+ * @pos    覆盖远端选项、空列表与旧配置
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -36,6 +36,8 @@ const DRAFT: AgentDefinitionDraft = {
   model: "",
   mentionAlias: "kimi",
   enabled: true,
+  permissionProfile: "read_only",
+  executionRole: "advisor",
 };
 
 function renderEditor(modelCandidates: readonly string[]): string {
@@ -62,31 +64,19 @@ function renderEditor(modelCandidates: readonly string[]): string {
 }
 
 describe("模型 ID 候选渲染", () => {
-  it("目录给出候选时把它们渲染成 datalist 并挂到输入框上", () => {
+  it("连接返回的选项可供选择", () => {
     const markup = renderEditor(["kimi-code/k3", "kimi-code/k3-256k"]);
 
-    expect(markup).toContain('list="agent-model-candidates-provider-kimi-code"');
-    expect(markup).toContain('id="agent-model-candidates-provider-kimi-code"');
+    expect(markup).toContain('<select aria-label="模型 ID"');
     expect(markup).toContain('value="kimi-code/k3"');
     expect(markup).toContain('value="kimi-code/k3-256k"');
   });
 
-  /*
-   * 候选表为空时必须连 list 属性一起省掉：指向一个不存在的 datalist
-   * 在浏览器里不会报错，只会让输入框看起来"有下拉但永远是空的"。
-   */
-  it("目录没有候选时不留下空的 datalist 引用", () => {
-    const markup = renderEditor([]);
-
-    expect(markup).not.toContain("datalist");
-    expect(markup).not.toContain("list=");
+  it("空列表提示选择模型", () => {
+    expect(renderEditor([])).toContain("请选择模型");
   });
 
-  /*
-   * 候选是提示不是白名单：用户填目录里没有的模型，输入框照样接受。
-   * 真实可用模型随会员档位和 CLI 版本变化，封成白名单等于当天挡人。
-   */
-  it("候选之外的模型 ID 仍然能填进输入框", () => {
+  it("列表更新时仍显示草稿里上次选择的值", () => {
     const markup = renderToStaticMarkup(
       <AgentDefinitionEditor
         provider={PROVIDER}

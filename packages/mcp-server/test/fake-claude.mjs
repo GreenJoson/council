@@ -33,6 +33,24 @@ function optionValue(name) {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
+if (args[0] === "app-server") {
+  const { createInterface } = await import("node:readline");
+  createInterface({ input: process.stdin }).on("line", line => {
+    const frame = JSON.parse(line);
+    if (frame.id !== undefined) process.stdout.write(JSON.stringify({ id: frame.id, result: frame.method === "model/list"
+      ? { data: [{ model: "gpt-test" }], nextCursor: null } : {} }) + "\n");
+  });
+}
+
+if (args.includes("--input-format") && optionValue("--input-format") === "stream-json") {
+  process.stdin.once("data", data => {
+    const request = JSON.parse(data.toString());
+    if (request.request?.subtype !== "initialize") process.exit(1);
+    process.stdout.write(JSON.stringify({ type: "control_response", response: { request_id: request.request_id,
+      subtype: "success", response: { models: [{ value: "claude-opus-router-test" }, { value: "claude-opus-test" }] } } }) + "\n");
+  });
+}
+
 if (args.includes("--version")) {
   process.stdout.write("fake-claude 1.0.0\n", () => process.exit(0));
 }
@@ -63,6 +81,17 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", () => {
   if (args[0] === "exec" && args[args.indexOf("--enable") + 1] === "image_generation") {
     fakeImageGeneration(prompt);
+    return;
+  }
+  if (prompt.includes("COUNCIL_DISCUSSION_COMPACT") && args.includes("--print")) {
+    const required = ["议题记忆摘录", "KEEP_ORIGINAL_DECISION", "RECENT_EVIDENCE", "CURRENT_REQUEST_TAIL", "次连续重复"];
+    if (!required.every(text => prompt.includes(text)) || prompt.length >= 10000) {
+      process.stderr.write("压缩后缺少必要证据或超出请求预算");
+      process.exitCode = 2;
+      return;
+    }
+    process.stdout.write(JSON.stringify({ type: "system", subtype: "compact_boundary" }) + "\n");
+    process.stdout.write(JSON.stringify({ type: "result", result: "已验证议题压缩与本轮要求。", session_id: "fake-memory-session" }));
     return;
   }
   if (prompt.includes("COUNCIL_MODEL_PROBE") && args.includes("--print")) {
@@ -114,9 +143,10 @@ process.stdin.on("end", () => {
     } else {
       result = "COUNCIL_SEGMENT_E2E：分两段保存文件，并检查文件内容。";
     }
+    process.stdout.write(JSON.stringify({ type: "system", subtype: "init", session_id: "fake-segment-session" }) + "\n");
     // 给浏览器留出观察真实后台阶段的时间，不引入付费模型调用。
     setTimeout(() => process.stdout.write(JSON.stringify({ type: "result", result, session_id: "fake-segment-session", is_error: turnLimit,
-      ...(turnLimit ? { subtype: "error_max_turns", num_turns: 121 } : {}) })), 300);
+      ...(turnLimit ? { subtype: "error_max_turns", num_turns: 121 } : {}) })), prompt.includes("PARALLEL_SIDEBAR") ? 1200 : 300);
     return;
   }
   if (!args.includes("--print") || !prompt.includes("真实编排 E2E")) {

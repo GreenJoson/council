@@ -30,7 +30,7 @@ import type { AcpRuntimeDefinition } from "../acp-runtime-registry.js";
 import { COUNCIL_GIT_DIFF_TOOL_NAME } from "../read-only-git-diff.js";
 import { logger } from "../logger.js";
 import { normalizeProjectPath } from "../project-path.js";
-import { buildTrustedPrompt } from "../prompt-budget.js";
+import { buildAgentDiscussionPrompt } from "../discussion-context.js";
 import { trustedGitCommitTargets } from "../trusted-git-targets.js";
 
 function buildPrompt(
@@ -38,6 +38,7 @@ function buildPrompt(
   maximum: number,
   providerName: string,
   agentName: string,
+  events: AgentInvocationOptions["runtimeEvents"],
 ): string {
   const stable = [
     `你是 Council 架构委员会中的 ${agentName}，运行于 ${providerName}。只返回可公开共享的最终回复，不输出隐藏思维链。`,
@@ -66,23 +67,9 @@ function buildPrompt(
     `消息类型：${input.messageKind}`,
     input.instruction,
   ].join("\n");
-  const transcript = input.context.messages
-    .filter((message) => message.id !== input.requestMessageId)
-    .map((message) => [
-      `### ${message.actorId} / ${message.kind} / ${message.createdAt}`,
-      message.content,
-    ].join("\n"))
-    .join("\n\n") || "暂无公开消息。";
-  return buildTrustedPrompt({
-    trustedPrefix,
-    transcriptHeader: "\n\n# 已公开的讨论记录\n",
-    transcript,
-    truncationMarker: "[较早公开记录已截断，只保留最新上下文]\n",
-    maxChars: maximum,
-    trustedOverflowError: () => {
-      const message = `${agentName} 的可信议题与本轮指令超过上下文上限。`;
-      return new AgentInvocationError(message, false, message);
-    },
+  return buildAgentDiscussionPrompt(input, events, trustedPrefix, maximum, () => {
+    const message = `${agentName} 的可信议题与本轮指令超过上下文上限。`;
+    return new AgentInvocationError(message, false, message);
   });
 }
 
@@ -263,6 +250,7 @@ export class AcpDelegatedAgentAdapter implements AgentAdapter {
           this.maxContextChars,
           provider.displayName,
           agent.displayName,
+          options.runtimeEvents,
         ),
         model: agent.model,
         gitCommitTargets: trustedGitCommitTargets(input.instruction),

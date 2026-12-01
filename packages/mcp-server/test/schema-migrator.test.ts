@@ -392,6 +392,7 @@ function downgradeAgentDefinitionsBeforeVersionFourteen(database: DatabaseSync):
     DROP TABLE IF EXISTS work_item_delegations;
     ALTER TABLE agent_definitions DROP COLUMN permission_profile;
     ALTER TABLE agent_definitions DROP COLUMN execution_role;
+    ALTER TABLE agent_definitions DROP COLUMN avatar_id;
   `);
 }
 
@@ -909,6 +910,7 @@ test("v10 起链式升级到当前版本且保留既有议题与决策", async (
           { version: 18, name: "task-first-class" },
           { version: 19, name: "asset-library" },
           { version: 20, name: "worker-teams" },
+          { version: 21, name: "agent-avatars" },
         ],
       );
     } finally {
@@ -1941,8 +1943,9 @@ test("账本/user_version 不一致及未来版本均 fail closed", async () => 
         (18, 'task-first-class', '2026-01-18T00:00:00.000Z'),
         (19, 'asset-library', '2026-01-19T00:00:00.000Z'),
         (20, 'worker-teams', '2026-01-20T00:00:00.000Z'),
-        (21, 'future', '2026-01-21T00:00:00.000Z');
-      PRAGMA user_version = 21;
+        (21, 'agent-avatars', '2026-01-21T00:00:00.000Z'),
+        (22, 'future', '2026-01-21T00:00:00.000Z');
+      PRAGMA user_version = 22;
     `);
     futureDatabase.close();
     await assert.rejects(

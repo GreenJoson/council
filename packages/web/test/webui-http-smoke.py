@@ -374,7 +374,7 @@ with sync_playwright() as playwright:
     page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
     page.get_by_role("heading", name="Provider 与 Agent", exact=True).wait_for()
     claude_editor = page.locator(".model-router-editor", has_text="Claude")
-    claude_editor.get_by_text("模型 ID", exact=True).locator("..").locator("input").fill(
+    claude_editor.get_by_role("combobox", name="模型 ID").select_option(
         "claude-opus-router-test"
     )
     claude_editor.get_by_role("button", name="保存 Agent", exact=True).click()
@@ -528,18 +528,38 @@ with sync_playwright() as playwright:
 
     # 模型发现、真实响应模型与分项结果在设置页可见；列表不能改写 Agent 模型。
     page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
+    page.locator(".model-router-list-item").filter(has=page.get_by_text("Router E2E", exact=True)).click()
+    page.locator(".model-router-editor").get_by_role("button", name="添加 Agent", exact=True).click()
+    adding = page.locator(".model-router-editor")
+    adding.locator('label:has(input[value="panda"])').click()
+    adding.get_by_role("combobox", name="模型 ID").select_option("router-model-beta")
+    adding.get_by_role("button", name="添加 Agent", exact=True).click()
+    page.get_by_text("Router E2E Agent 已保存", exact=False).wait_for()
+    new_agent = next(a for a in api_request("GET", "/api/v1/settings/model-router")["agents"] if a["slug"] == "router-e2e-agent")
+    assert new_agent["model"] == "router-model-beta" and new_agent["avatarId"] == "panda"
+    api_request("DELETE", f"/api/v1/settings/agents/{new_agent['id']}")
     page.locator(".model-router-list-item", has_text="Router Alpha").click()
     editor = page.locator(".model-router-editor")
-    editor.get_by_role("button", name="获取模型列表", exact=True).click()
-    editor.get_by_text("当前连接返回 2 个模型", exact=True).wait_for()
-    assert editor.locator("datalist option").evaluate_all("nodes => nodes.map(n => n.value)") == ["router-model-alpha", "router-model-beta"]
+    editor.get_by_text("当前连接返回 3 个模型", exact=True).wait_for()
+    # 同一 Provider 下的 Agent 可独立换头像，重载后消息与设置读取同一持久化外观。
+    editor.locator('label:has(input[value="fox"])').click()
+    editor.get_by_role("button", name="保存 Agent", exact=True).click()
+    page.locator(".model-router-list-item", has_text="Router Alpha").locator('img[src$="/fox.png"]').wait_for()
+    assert not page.locator(".model-router-list-item", has_text="Router Beta").locator('img[src$="/fox.png"]').count()
+    page.reload(wait_until="domcontentloaded")
+    page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
+    page.locator(".model-router-list-item", has_text="Router Alpha").click()
+    assert editor.get_by_role("radio", name="狐狸", exact=True).is_checked()
+    assert editor.locator('.model-router-editor-icon img').evaluate("im => im.complete && im.naturalWidth > 0")
+    editor.get_by_text("当前连接返回 3 个模型", exact=True).wait_for()
+    assert editor.get_by_role("combobox", name="模型 ID").locator("option").evaluate_all("nodes => nodes.map(n => n.value).filter(Boolean)") == ["router-model-alpha", "router-model-beta", "unavailable-model"]
     editor.get_by_role("button", name="测试", exact=True).click()
     diagnosis = page.get_by_role("region", name="连接诊断结果", exact=True)
     diagnosis.get_by_text("reported-provider-model", exact=True).wait_for()
     diagnosis.get_by_text("项目写入权限 · 未验证", exact=True).wait_for()
-    model_input = editor.get_by_text("模型 ID", exact=True).locator("..").locator("input")
-    model_input.fill("unavailable-model")
-    assert editor.locator("datalist option").count() == 2
+    model_input = editor.get_by_role("combobox", name="模型 ID")
+    model_input.select_option("unavailable-model")
+    assert model_input.locator("option").count() == 4
     assert diagnosis.count() == 0
     editor.get_by_role("button", name="保存 Agent", exact=True).click()
     page.get_by_text("立即生效。", exact=False).wait_for()
@@ -562,7 +582,7 @@ with sync_playwright() as playwright:
     api_request("PUT", provider_url, original_connection, timeout=20)
     if SCREENSHOT_PATH:
         page.screenshot(path=str(Path(SCREENSHOT_PATH).with_name("model-diagnostics.png")), full_page=True)
-    model_input.fill("router-model-alpha")
+    model_input.select_option("router-model-alpha")
     editor.get_by_role("button", name="保存 Agent", exact=True).click()
     page.get_by_text("立即生效。", exact=False).wait_for()
     page.get_by_role("button", name="关闭模型路由", exact=True).click()
@@ -574,6 +594,7 @@ with sync_playwright() as playwright:
     )
     page.get_by_text("远程 Alpha Agent 已完成即时调用。", exact=True).wait_for()
     wait_for_run_status(alpha_run["id"], "completed")
+    page.locator('.timeline-avatar img[src$="/fox.png"]').first.wait_for()
     beta_run = create_and_start_run(
         topic_id,
         beta_agent["id"],
@@ -756,6 +777,32 @@ with sync_playwright() as playwright:
     assert page.locator('svg[aria-label="Grok"]').count() > 0
     page.get_by_role("button", name="关闭模型路由", exact=True).click()
 
+    # 真实页面发送超出旧指令上限的粘贴，并核对实际送达原生 CLI 子进程的上下文。
+    memory_topic = api_request("POST", "/api/v1/topics", {"title": "议题上下文压缩验证", "question": "验证约束与当前任务", "projectPath": PROJECT_PATH})
+    memory_base = f"/api/v1/topics/{memory_topic['id']}"
+    for kind, body in [("brief", "约束 KEEP_ORIGINAL_DECISION"), ("note", "routine diagnostic material " * 550), ("note", "RECENT_EVIDENCE")]:
+        api_request("POST", memory_base + "/messages", {"kind": kind, "content": body})
+    page.goto(f"{WEB_URL}#/discussion/{memory_topic['id']}", wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+    text_input = "@claude COUNCIL_DISCUSSION_COMPACT\n" + ("同一条诊断输出，供分析。\n" * 900) + "CURRENT_REQUEST_TAIL"
+    page.get_by_placeholder("写下公开结论、证据或回应…").fill(text_input)
+    with page.expect_request(lambda req: req.url.endswith(memory_base + "/runs") and req.method == "POST") as creation:
+        page.locator("button[type='submit']").filter(has_text="召唤").click()
+    sent = creation.value.post_data_json["plan"][0]
+    assert sent["requestMessageId"] and "instruction" not in sent, sent
+    page.get_by_text("已验证议题压缩与本轮要求。", exact=True).wait_for(timeout=18000)
+    run_id = api_request("GET", memory_base + "/runs")["runs"][0]["id"]
+    events = api_request("GET", memory_base + f"/runtime-audit?sourceKind=run&sourceId={run_id}")["events"]
+    sizes = next(event["data"] for event in events if event["kind"] == "context.compacted")
+    assert 0 < sizes["afterChars"] < sizes["beforeChars"] and any(e["kind"] == "session.compacted" for e in events)
+    print(f"议题历史 {sizes['beforeChars']} → {sizes['afterChars']} 字符", flush=True)
+    original = api_request("GET", memory_base)
+    assert any(m["content"] == text_input for m in original["messages"])
+    api_expect_error("POST", f"/api/v1/topics/{topic_id}/runs", 400, {"plan": [{"adapterId": "claude", "messageKind": "note", "requestMessageId": sent["requestMessageId"]}]})
+    print("长消息按 ID 派发、原文保存、历史约束与最新证据压缩通过", flush=True)
+    page.goto(f"{WEB_URL}#/discussion/{topic_id}", wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+
     claude_run = create_and_start_run(
         topic_id,
         "claude",
@@ -884,10 +931,14 @@ with sync_playwright() as playwright:
     # 真实 HTTP -> 子进程 -> 两段改代码 -> Git 提交 -> 审核 -> 人工验收边界。
     delegation_form.get_by_label("验收标准", exact=True).fill("COUNCIL_SEGMENT_E2E：两段文件交付，保留人工验收")
     delegation_form.locator("select").nth(1).select_option(label="Acceptance Reviewer")
+    assert delegation_form.get_by_label("直接按任务说明开工，完成后独立审核").is_checked()
+    clicked_at = time.monotonic()
     delegation_form.get_by_role("button", name="开始执行与审核", exact=True).click()
     page.get_by_text("后台执行中，关闭桌面后任务继续；重新打开可查看进度。", exact=True).wait_for()
     service = api_request("GET", "/api/v1/status")
     api_expect_error("POST", "/api/v1/service/actions/stop", 409, {"databaseInstanceId": service["databaseInstanceId"]})
+    page.get_by_text(re.compile(r"首个运行事件：\d+ 毫秒")).first.wait_for(timeout=20_000)
+    print(f"临时项目从点击委派到浏览器显示运行进展 {(time.monotonic() - clicked_at) * 1000:.0f} ms", flush=True)
     page.close()
 
     def wait_delegation(expected, timeout=20, delegation_topic_id=None):
@@ -904,6 +955,9 @@ with sync_playwright() as playwright:
         raise AssertionError(f"委派没有达到 {expected}：{latest}")
 
     completed = wait_delegation("approved")
+    audit = api_request("GET", f"/api/v1/topics/{topic_id}/runtime-audit?sourceKind=delegation&sourceId={completed['id']}")
+    kinds = {event["kind"] for event in audit["events"]}
+    assert {"brief.task", "review.completed", "runtime.first_progress"} <= kinds and "brief.started" not in kinds, kinds
     assert completed["execution"]["segmentsUsed"] == 2, completed
     assert completed["execution"]["segmentLimit"] == 4, completed
     detail = api_request("GET", f"/api/v1/topics/{topic_id}")
@@ -935,7 +989,9 @@ with sync_playwright() as playwright:
     assert paused["failureCode"] == "execution_no_progress", paused
     assert paused["execution"]["segmentsUsed"] == 2 and not paused.get("headCommit"), paused
     page.goto(f"{WEB_URL}#/tasks/{blocked_item['id']}", wait_until="domcontentloaded")
-    page.get_by_text("已暂停，等待接续", exact=True).wait_for()
+    paused_status = page.locator(f".stream-row[href$='{blocked_item['id']}'] .stream-row-meta span")
+    paused_status.filter(has_text="已暂停，等待接续").wait_for()
+    assert paused_status.evaluate("el => getComputedStyle(el).color === getComputedStyle(el.parentElement).color")
 
     # 对应实际故障：CLI 回合上限中断后，有安全文件进展和会话才能自动接续。
     turn_item = api_request("POST", f"/api/v1/topics/{topic_id}/work-items", {
@@ -961,6 +1017,9 @@ with sync_playwright() as playwright:
     malformed = wait_delegation("failed")
     assert malformed["failureCode"] == "invalid_execution_checkpoint" and not malformed.get("headCommit"), malformed
     assert malformed["execution"]["phase"] == "execution", malformed
+    failed_status = page.locator(f".stream-row[href$='{malformed_item['id']}'] .task-status-failed")
+    failed_status.filter(has_text="失败").wait_for()
+    assert failed_status.evaluate("el => getComputedStyle(el).color !== getComputedStyle(el.parentElement).color")
 
     # 背景与约束的前缀超过旧截断位置时，实施正文仍完整传到指令、执行与审核阶段。
     long_topic = api_request("POST", "/api/v1/topics", {
@@ -1041,6 +1100,27 @@ with sync_playwright() as playwright:
     assert direct_done["execution"]["segmentsUsed"] == 2 and direct_done.get("headCommit"), direct_done
     for filename in ["stage-one.txt", "stage-two.txt"]:
         assert subprocess.check_output(["git", "-C", PROJECT_PATH, "show", f"{direct_done['headCommit']}:{filename}"]).strip()
+    # 兼容 API 委派：真实 HTTP、两段工具编辑、独立只读审核；在最终提交上独立运行产物。
+    def remote_role(slug, role, permission):
+        return api_request("POST", "/api/v1/settings/agents", {
+            "providerId": remote_provider["id"], "slug": slug, "displayName": slug, "model": slug,
+            "mentionAlias": slug, "enabled": True, "executionRole": role, "permissionProfile": permission,
+        })["id"]
+
+    editor_id = remote_role("fixture-editor", "executor", "workspace_write")
+    reviewer_id = remote_role("fixture-reviewer", "reviewer", "read_only")
+    remote_task = api_request("POST", "/api/v1/tasks", {
+        "projectPath": PROJECT_PATH, "title": "兼容模型直接改码", "kind": "code", "details": "导出值为 42 的 answer。",
+    })
+    api_request("POST", f"/api/v1/tasks/{remote_task['id']}/delegations", {
+        "expectedVersion": remote_task["version"], "executorAgentId": editor_id, "supervisorAgentId": reviewer_id,
+        "requestedPermission": "workspace_write", "completionPolicy": "human",
+    })
+    delivered = wait_task_delegation(remote_task["id"], "approved")
+    assert delivered["execution"]["segmentsUsed"] == 2, delivered
+    source = subprocess.check_output(["git", "-C", PROJECT_PATH, "show", delivered["headCommit"] + ":lib/answer.mjs"])
+    subprocess.run(["node", "--input-type=module"], input=source + b"\nif (answer !== 42) process.exit(1);", check=True)
+    assert not (Path(PROJECT_PATH) / "lib" / "answer.mjs").exists()
     # 人工验收在任务页完成：证据必填，保存后状态落库。
     page.goto(f"{WEB_URL}#/tasks/{direct_task['id']}", wait_until="domcontentloaded")
     page.get_by_text("Agent 审核通过，等待人工验收；请在任务状态中填写验收证据并完成。", exact=True).wait_for()
@@ -1058,9 +1138,77 @@ with sync_playwright() as playwright:
         assert time.monotonic() < deadline, finished_task
         time.sleep(0.1)
     assert finished_task["statusNote"] == "已核对两段交付提交", finished_task
+    done_status = page.locator(f".stream-row[href$='{direct_task['id']}'] .stream-row-meta span").filter(has_text="已完成")
+    done_status.wait_for()
+    assert done_status.evaluate("el => getComputedStyle(el).color === getComputedStyle(el.parentElement).color")
     assert api_request("GET", "/api/v1/topics", None)["total"] == topics_before
     if SCREENSHOT_PATH:
         page.screenshot(path=str(Path(SCREENSHOT_PATH).with_name("direct-task-completed.png")), full_page=True)
+
+    # 在隔离测试仓库的临时分支验收清理，然后返回原分支，后续委派仍从各自基线执行。
+    def fixture_git(*args):
+        return subprocess.check_output(["git", "-C", PROJECT_PATH, *args], text=True).strip()
+    original_branch = fixture_git("branch", "--show-current")
+    cleanup_url = f"/api/v1/tasks/{direct_task['id']}/actions/cleanup-worktrees"
+    cleanup_request = {"confirmed": True, "expectedVersion": finished_task["version"]}
+    api_expect_error("POST", f"/api/v1/topics/{topic_id}/actions/cleanup-worktrees", 409, {"confirmed": True})
+    assert api_request("POST", cleanup_url, cleanup_request)["retained"]
+    fixture_git("switch", "-qc", "cleanup-acceptance")
+    fixture_git("merge", "--ff-only", direct_done["branchName"])
+    cleanup_button = page.get_by_role("button", name="清理已合并工作树")
+    cleanup_button.click()
+    page.get_by_role("button", name="确认清理", exact=True).click()
+    page.get_by_text("已清理 1 个工作树。", exact=True).wait_for()
+    assert direct_done["id"] not in fixture_git("worktree", "list", "--porcelain")
+    assert fixture_git("rev-parse", direct_done["branchName"]) == direct_done["headCommit"]
+    assert api_request("POST", cleanup_url, cleanup_request) == {"removed": 0, "retained": []}
+    fixture_git("switch", "-q", original_branch)
+
+    parallel = []
+    for title in ["并发隔离甲", "并发隔离乙"]:
+        work_topic = api_request("POST", "/api/v1/topics", {"title": title, "question": "验证独立执行", "projectPath": PROJECT_PATH})
+        api_request("POST", f"/api/v1/topics/{work_topic['id']}/decisions", {
+            "title": "独立提交", "decision": "按议题并发实施", "rationale": "避免共享文件",
+            "alternatives": [], "status": "accepted"})
+        work = api_request("POST", f"/api/v1/topics/{work_topic['id']}/work-items", {
+            "items": [{"title": title, "details": "COUNCIL_SEGMENT_E2E PARALLEL_SIDEBAR"}]})[0]
+        parallel.append((work_topic, work))
+    idle = api_request("POST", "/api/v1/topics", {"title": "最新但空闲", "question": "尚未派发", "projectPath": PROJECT_PATH})
+    page.goto(f"{WEB_URL}#/discussion/{topic_id}", wait_until="domcontentloaded")
+    page.reload(wait_until="domcontentloaded")
+    page.locator(".topic-row .topic-title").filter(has_text="最新但空闲").wait_for(state="attached")
+    for work_topic, work in parallel:
+        api_request("POST", f"/api/v1/tasks/{work['id']}/delegations", {
+            "expectedVersion": work["version"], "executorAgentId": completed["executorAgentId"], "supervisorAgentId": completed["supervisorAgentId"],
+            "requestedPermission": "workspace_write", "useTaskBrief": True, "completionPolicy": "human"})
+    page.wait_for_function("""() => {
+      const rows = [...document.querySelectorAll('.topic-row')].slice(0,2);
+      return rows.length === 2 && rows.every(row => row.textContent.includes('并发隔离') && row.textContent.includes('运行中'));
+    }""")
+    active_status = page.locator(".stream-row", has_text="并发隔离").locator(".task-status-working").first
+    active_status.filter(has_text="工作中").wait_for()
+    assert active_status.evaluate("el => getComputedStyle(el).color !== getComputedStyle(el.parentElement).color")
+    working = api_request("GET", f"/api/v1/topics/{idle['id']}/activity")["workingTopics"]
+    assert {t["id"] for t, _ in parallel} <= {w["topicId"] for w in working if w["running"]}
+    pair = [wait_task_delegation(work["id"], "approved") for _, work in parallel]
+    assert pair[0]["branchName"] != pair[1]["branchName"] and pair[0]["baseCommit"] == pair[1]["baseCommit"]
+    trees = fixture_git("worktree", "list", "--porcelain")
+    assert all(run["id"] in trees for run in pair)
+    first_topic, first_work = parallel[0]
+    current = api_request("GET", f"/api/v1/tasks/{first_work['id']}")["task"]
+    api_request("PUT", f"/api/v1/tasks/{first_work['id']}", {
+        "expectedVersion": current["version"], "status": "completed", "statusNote": "已核对交付"})
+    page.wait_for_function("""() => {
+      const rows = [...document.querySelectorAll('.topic-row .topic-title')].map(el => el.textContent);
+      return rows.indexOf('并发隔离甲') > rows.indexOf('最新但空闲') && rows.includes('最新但空闲');
+    }""")
+    fixture_git("switch", "-qc", "topic-cleanup-acceptance")
+    fixture_git("merge", "--ff-only", pair[0]["branchName"])
+    outcome = api_request("POST", f"/api/v1/topics/{first_topic['id']}/actions/cleanup-worktrees", {"confirmed": True})
+    assert outcome == {"removed": 1, "retained": []}, outcome
+    assert pair[1]["id"] in fixture_git("worktree", "list", "--porcelain")
+    fixture_git("switch", "-q", original_branch)
+    print("跨议题并行执行、实时活动排序与独立清理通过", flush=True)
 
     # 图像委派闭环：Codex（替身）生图 -> 三路收集按 sha256 去重入库 -> 以 output 角色挂到任务；
     # 监督者省略时取默认 Claude，completionPolicy 强制 human，工作项停在 in_progress 等人工验收。

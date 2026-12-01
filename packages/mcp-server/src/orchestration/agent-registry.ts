@@ -216,8 +216,11 @@ export class AgentRegistry {
 
   // ---- 公开视图 ----
 
+  #agentAvatars: { agentId: string; actorId: string; avatarId: string }[] = [];
+
   capabilities(): object {
     return {
+      agentAvatars: this.#agentAvatars,
       adapters: this.#capabilities.map((capability) => ({ ...capability })),
       defaultPolicy: {
         maxRounds: this.#config.orchestrationDefaultMaxRounds,
@@ -360,6 +363,7 @@ export class AgentRegistry {
       return;
     }
     const snapshot = await this.#modelRouter.snapshot();
+    this.#agentAvatars = snapshot.agents.flatMap(a => a.avatarId ? [{ agentId: a.id, actorId: a.actorId, avatarId: a.avatarId }] : []);
     const providers = new Map(snapshot.providers.map((provider) => [provider.id, provider]));
     const enabledIds = new Set<string>();
     for (const agent of snapshot.agents) {

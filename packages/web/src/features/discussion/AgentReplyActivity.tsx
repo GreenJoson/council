@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import type { AgentId } from "../../types/council";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -110,7 +111,7 @@ export function AgentReplyActivity({ activity }: AgentReplyActivityProps) {
     >
       <div className="agent-reply-avatar">
         {activity.brand
-          ? <span className="agent-avatar agent-avatar-medium"><BrandGlyph brand={activity.brand} size={19} /></span>
+          ? <span className="agent-avatar agent-avatar-medium"><AgentPortrait identity={activity.agent} size={26}><BrandGlyph brand={activity.brand} size={19} /></AgentPortrait></span>
           : <AgentAvatar agent={activity.agent} />}
         <span className="agent-reply-presence" aria-hidden="true" />
       </div>

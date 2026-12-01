@@ -8,6 +8,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import { AlertTriangle, Bot, ImagePlus, LoaderCircle, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { delegationStatusLabel } from "../../components/DelegationExecutionProgress";
@@ -85,7 +86,7 @@ export function ImageDelegationPanel({
       <div className={`work-item-delegation-state is-${delegation.status}`}>
         <span><ImagePlus size={13} /><strong>{t(delegationStatusLabel(delegation))}</strong></span>
         <small>
-          {executing?.label ?? delegation.executorAgentId}
+          <AgentPortrait identity={delegation.executorAgentId} size={16} />{executing?.label ?? delegation.executorAgentId}
           {" · "}
           {t("参考图 {count} 张", { count: delegation.inputAssetIds.length })}
         </small>

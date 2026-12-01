@@ -71,6 +71,8 @@ export interface RuntimeTurnFinishedEvent extends RuntimeEventBase {
 }
 
 export type RuntimeEvent =
+  | (RuntimeEventBase & { type: "context.compacted"; beforeChars: number; afterChars: number })
+  | (RuntimeEventBase & { type: "session.compacted" })
   | RuntimeTurnStartedEvent
   | RuntimeTextUpdatedEvent
   | RuntimeToolEvent

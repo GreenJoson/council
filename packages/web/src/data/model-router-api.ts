@@ -137,6 +137,7 @@ export function parseAgentDefinition(value: unknown): AgentDefinition {
   return {
     id: stringValue(record, "id"),
     actorId: stringValue(record, "actorId"),
+    avatarId: optionalString(record, "avatarId"),
     providerId: stringValue(record, "providerId"),
     slug: stringValue(record, "slug"),
     displayName: stringValue(record, "displayName"),

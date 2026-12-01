@@ -1,0 +1,118 @@
+/** 读取本机 CLI 初始化或 ACP 会话公开的模型目录。探测在临时目录运行，不发送用户消息。 */
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { IS_POSIX, terminateProcessTree } from "./process-utils.js";
+import { ownWorkerChild } from "./service-worker.js";
+import type { CouncilConfig } from "./types.js";
+import type { AcpRuntimeDefinition } from "./acp-runtime-registry.js";
+import type { ProviderProfile } from "./model-router-store.js";
+
+type Frame = Record<string, unknown>;
+function object(value: unknown): Frame {
+  return typeof value === "object" && value !== null ? value as Frame : {};
+}
+function failure(diagnosticCode: string): Error {
+  return Object.assign(new Error("读取运行时模型列表失败。"), { diagnosticCode });
+}
+function values(list: unknown, key: string): string[] {
+  if (!Array.isArray(list)) throw failure("models_unsupported");
+  return list.map(row => object(row)[key]).filter((v): v is string =>
+    typeof v === "string" && v.length <= 200 && /^[A-Za-z0-9][A-Za-z0-9._:/,+@-]*(?:\[1m\])?$/u.test(v));
+}
+
+export async function listLocalModels(provider: ProviderProfile, config: CouncilConfig, acp?: AcpRuntimeDefinition): Promise<string[]> {
+  const claude = provider.protocol === "claude-cli";
+  const cwd = await mkdtemp(path.join(tmpdir(), "council-models-"));
+  try {
+    const command = acp?.agentCommand ?? (claude ? config.claudeCommand : config.codexCommand);
+    const args = acp ? acp.buildLaunchArgs({ cwd, model: "" }) : claude
+      ? [...config.claudeArgs, "--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
+      : [...config.codexArgs, "app-server"];
+    const child = spawn(command, args, { cwd, detached: IS_POSIX, stdio: "pipe" });
+    const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    const iterator = lines[Symbol.asyncIterator]();
+    let bytes = 0;
+    let stop!: (reason: Error) => void;
+    const stopped = new Promise<never>((_, reject) => { stop = reject; });
+    child.once("error", () => stop(failure("provider_unavailable")));
+    child.stdin.on("error", () => stop(failure("provider_unavailable")));
+    let release: () => void;
+    try { release = ownWorkerChild(child.pid); }
+    catch (error) { lines.close(); await terminateProcessTree(child, closed, config.acpKillGraceMs); throw error; }
+    child.stderr.resume();
+    child.stdout.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > config.cliMaxStreamChars) stop(failure("invalid_response"));
+    });
+    const timer = setTimeout(() => stop(failure("timeout")), config.acpStartupTimeoutMs);
+    const send = (frame: Frame) => child.stdin.write(JSON.stringify(frame) + "\n");
+    const receive = async (id: number | string) => {
+      for (;;) {
+        const line = await iterator.next();
+        if (line.done) throw failure("provider_unavailable");
+        const frame = object(JSON.parse(line.value));
+        if (claude) {
+          const reply = object(frame.response);
+          if (frame.type !== "control_response" || reply.request_id !== id) continue;
+          if (reply.subtype !== "success") throw failure("invalid_response");
+          return object(reply.response);
+        }
+        if (frame.method && frame.id !== undefined) {
+          send({ jsonrpc: "2.0", id: frame.id, error: { code: -32601, message: "Method not supported" } });
+          continue;
+        }
+        if (frame.id !== id) continue;
+        if (frame.error) throw failure(object(frame.error).code === -32601 ? "models_unsupported" : "provider_unavailable");
+        return object(frame.result);
+      }
+    };
+    const discover = async () => {
+      if (claude) {
+        send({ type: "control_request", request_id: "models", request: { subtype: "initialize" } });
+        return values((await receive("models")).models, "value").filter(value => value !== "default");
+      }
+      let id = 0;
+      const request = (method: string, params: Frame) => {
+        send({ jsonrpc: "2.0", id: ++id, method, params });
+        return receive(id);
+      };
+      const clientInfo = { name: "Council", version: "1" };
+      if (acp) {
+        await request("initialize", { protocolVersion: 1, clientInfo, clientCapabilities: { session: { configOptions: {} } } });
+        const session = await request("session/new", { cwd, mcpServers: [] });
+        // agy 的 configOptions 仅列模型家族；完整模型 ID 同时适用于 ACP 与官方无头 CLI。
+        if (acp.id === "antigravity") return values(object(session.models).availableModels, "modelId");
+        const selector = Array.isArray(session.configOptions) && session.configOptions.map(object)
+          .find(item => item.type === "select" && (item.category === "model" || item.id === "model"));
+        if (selector && Array.isArray(selector.options)) {
+          return values(selector.options.flatMap(item => Array.isArray(object(item).options) ? object(item).options : [item]), "value");
+        }
+        return values(object(session.models).availableModels, "modelId");
+      }
+      await request("initialize", { clientInfo });
+      send({ jsonrpc: "2.0", method: "initialized" });
+      const models: string[] = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = await request("model/list", cursor ? { cursor } : {});
+        models.push(...values(page.data, "model"));
+        cursor = typeof page.nextCursor === "string" && page.nextCursor || undefined;
+        if (cursor && seen.has(cursor)) throw failure("invalid_response");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      return models;
+    };
+    try {
+      return [...new Set(await Promise.race([discover(), stopped]))];
+    } finally {
+      clearTimeout(timer);
+      lines.close();
+      try { await terminateProcessTree(child, closed, config.acpKillGraceMs); } finally { release(); }
+    }
+  } finally { await rm(cwd, { recursive: true, force: true }); }
+}

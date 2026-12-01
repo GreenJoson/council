@@ -8,7 +8,7 @@
 
 Council 把 Claude、Codex 和其他已配置 Agent 放进同一个项目、同一个议题。从提案、独立审查、人工决策到隔离实施，不必再靠你在聊天窗口之间反复搬运消息。
 
-当前桌面版本为 **0.10.6**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
+当前桌面版本为 **0.11.0**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
 
 ## 解决什么问题？
 
@@ -138,7 +138,7 @@ flowchart TB
   Node --> Runtime[运行时适配与权限策略]
   Runtime --> CLI[Claude 与 Codex CLI]
   Runtime --> ACP[已注册 ACP Agent]
-  Runtime --> API[兼容模型 API 与只读工具]
+  Runtime --> API[兼容模型 API 与分阶段工具]
   Node --> Worktree[Git 工作区与提交检查点]
 ```
 
@@ -155,7 +155,7 @@ flowchart TB
 
 **Agent、Provider、Runtime 分工。** Agent 是具有独立身份和模型配置的参与者；Provider 定义连接与凭据引用；Runtime 实现执行并声明能力。目录中有某个模板，不代表本机已经安装对应 CLI，也不代表其所有能力均已授权。
 
-**讨论与实施。** 讨论工具受只读策略约束。显式实施委派目前使用受支持的原生 Claude/Codex CLI 执行者，并应用选定权限；ACP 与兼容 API ToolLoop 保持在已声明的只读能力内。Git worktree 用于隔离改动，不是操作系统级安全沙箱。
+**讨论与实施。** 讨论工具受只读策略约束。显式代码委派支持 Claude/Codex CLI 及支持工具调用的 Chat Completions 模型。在设置中将 API Agent 设为执行者并授权工作区写入，即可在任务的隔离工作区创建和编辑文本文件。运行项目命令可选择 CLI 执行者。审核及 ACP 会话使用只读工具。Git worktree 用于隔离改动，不是操作系统级安全沙箱。
 
 **权限与登录。** Agent 设置定义权限上限，每条委派另行保留本次执行权限。接续默认沿用原权限，可在当前上限内显式选择新权限；任务卡显示实际权限，历史记录保留。Claude OAuth 过期单独归类为认证失败，应先完成 `claude auth login` 再接续；完全控制不能恢复过期登录。
 
@@ -165,7 +165,9 @@ flowchart TB
 
 ## 模型发现与连接诊断
 
-在 **Provider 与 Agent** 中保存连接后，选择 Agent 并点击“获取模型列表”。OpenAI 兼容连接使用已保存的凭据读取当前 Provider 的 `/models`。不支持列表的接口以及 CLI/ACP 连接继续允许手填；内置候选不代表当前账号可调用。
+在 **Provider 与 Agent** 中打开或新建 Agent，模型下拉框会自动加载当前连接的列表。兼容 API 读取 `/models`，Claude 和 Codex 查询本机 CLI，ACP 读取会话提供的选项。编辑已有 Agent 时会保留已保存的型号，也可点击「刷新模型列表」重新获取。
+
+新建议题只创建讨论记录。代码委派和团队 Worker 使用 Git 工作树，首次检出跳过各层 `node_modules`。任务标记完成且代码合入项目当前分支后，可在任务详情或全部任务已完成的议题任务页点击「清理已合并工作树」。页面会列出保留的分支和原因。
 
 点击“测试”会检查已保存的 Agent。Claude/Codex 分别检查 CLI 启动、登录，以及模型能否只读读取随机临时文件；API 检查实际模型响应；ACP 目前检查会话握手。界面分别展示通过、失败、未验证项目，并显示请求模型和上游提供的返回模型；返回名称不能独立证明底层模型身份。测试可能产生模型费用，不验证项目写入权限，也不代表任务交付。修改配置后旧结果失效，失败不会自动更换模型或凭据。
 
@@ -211,13 +213,19 @@ npm run desktop:install         # 检查、备份、替换、核对
 
 `desktop:install` 遇到以下情况会拒绝替换：版本号没变或比已装的低、工作区不干净、后台有任务在执行。完整流程和回退方法见[本地发版与替换](docs/local-release.md)。
 
-E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临时数据库和 Agent 替身。通过 E2E 不代表真实上游模型兼容性或回答质量已经验收。当前版本的验证结果见 [0.10.1 发布审核](docs/release-0.10.1.md)。
+E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临时数据库和 Agent 替身。通过 E2E 不代表真实上游模型兼容性或回答质量已经验收。当前版本的验证结果见 [0.11.0 发布审核](docs/release-0.11.0.md)。
 
 贡献时请说明实际用户问题，保持模块职责清晰，执行相关检查，并同步更新中英文 README 和受影响目录的 `_README.md`。不要提交本地数据库、`.env`、凭据或私人项目截图。详细流程与故障排查见 [使用指南](docs/usage.md)。
 
 ## 更新日志
 
 发布审核记录放在 `docs/`，0.9.2 之前的版本只保留在 git 历史里。
+
+### 0.11.0 — 2026-12-01
+
+- 每个 Agent 可从八个离线头像中选择，议题消息、召唤候选与任务委派同步展示。模型列表可从 Provider 获取。
+- 接入本机 Google Antigravity CLI。长议题按预算发送历史摘录，显式委派可在独立工作树改码并审核，已完成且已合并的工作树可清理。
+- Schema v21 增加 Agent 头像，初次打开旧日志库时会先备份并升级。
 
 ### 0.10.6 — 2026-10-18
 
@@ -239,7 +247,7 @@ E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临
 - 同题盲答：一条消息开头连写多个召唤（如 `@claude @codex 各出一版方案`），每位 Agent 各答一轮，答题时看不到彼此这次的回答。
   - 回答挪到召唤消息下面并排成组，窄屏叠成单列；没答完的位置显示排队或作答中。
   - 全部答完后可点「让他们互评」：每位 Agent 评审对方的回答，说出最强的一点、最大的问题、愿意吸收的部分以及哪版更好。
-  - HTTP 创建 Run 时每轮可带 `"blind": true`；只是运行快照里多一个可选字段，库结构仍为 schema v20。
+  - HTTP 创建 Run 时每轮可带 `"blind": true`；该字段保存在运行快照中。
 
 ### 0.10.3 — 2026-10-13
 

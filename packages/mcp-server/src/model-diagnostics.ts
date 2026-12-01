@@ -33,7 +33,7 @@ export function diagnosticFailure(error: unknown): { code: string; message: stri
   if (code === "permission_denied") return { code, message: "工具操作被权限策略拒绝，请检查 CLI 权限。" };
   if (code.includes("timeout")) return { code: "timeout", message: "诊断超时，请检查网络或运行时状态。" };
   if (code === "network_error" || code.startsWith("transient") || code === "provider_unavailable") return { code: "provider_unavailable", message: "上游连接暂时不可用，请检查服务状态。" };
-  if (code === "models_unsupported") return { code, message: "此连接不提供模型列表，可手动填写模型 ID 后测试。" };
+  if (code === "models_unsupported") return { code, message: "此连接未提供模型列表。" };
   return { code: "invalid_response", message: "未得到有效诊断结果，请检查模型与协议配置。" };
 }
 /** 模型名是上游声明，不能用它证明后端实际使用了某个模型。 */

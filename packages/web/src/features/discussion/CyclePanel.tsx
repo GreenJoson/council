@@ -9,6 +9,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import {
   CircleHelp,
   CircleStop,
@@ -279,7 +280,7 @@ function CycleStarter({
                   disabled={!isTopicOpen || busy}
                   onChange={() => { toggle(adapter.id); }}
                 />
-                <BrandGlyph brand={adapter.brand} size={16} />
+                <AgentPortrait identity={adapter.actorId} size={19}><BrandGlyph brand={adapter.brand} size={16} /></AgentPortrait>
                 <span className="cycle-roster-name">{adapter.label}</span>
                 <span className="cycle-hint-inline">
                   {t(runtimeCapabilityLabel(adapter))}

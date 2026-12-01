@@ -62,7 +62,7 @@ const server = createServer(async (request, response) => {
   if (request.method === "GET" && request.url === "/v1/models") {
     if (request.headers.authorization !== "Bearer e2e-example-key") { response.writeHead(401).end("sensitive-body-must-not-escape"); return; }
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: [
-      { id: "router-model-alpha" }, { id: "router-model-beta" }, { id: "router-model-alpha" },
+      { id: "router-model-alpha" }, { id: "router-model-beta" }, { id: "unavailable-model" }, { id: "router-model-alpha" },
     ] }));
     return;
   }
@@ -89,6 +89,37 @@ const server = createServer(async (request, response) => {
     return;
   }
   const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  if (model === "fixture-editor" || model === "fixture-reviewer") {
+    const prompt = messageText(messages[0]);
+    const transcript = messages.slice(1).map(messageText).join("\n");
+    const edit = payload.tools?.some(tool => tool.function.name === "council_edit_text");
+    const toolCall = (id, name, args) => ({ id, index: 0, type: "function", function: { name, arguments: JSON.stringify(args) } });
+    let delta;
+    if (model === "fixture-reviewer") {
+      if (edit) { response.writeHead(400).end(); return; }
+      delta = { content: prompt.includes("审核 executor 的提交")
+        ? JSON.stringify({ verdict: prompt.includes("+export const answer = 42;") ? "approved" : "blocked",
+          summary: "独立核对真实提交中的代码。", findings: [] })
+        : "在 lib/answer.mjs 新建并验证 answer。" };
+    } else if (prompt.includes("上次实际写入的最近文件") && prompt.includes("lib/answer.mjs") && edit) {
+      delta = transcript.includes('"operation":"edited"')
+        ? { content: "已更新文件，未运行命令。" }
+        : { tool_calls: [toolCall("fix-answer", "council_edit_text", { path: "lib/answer.mjs",
+          oldText: "export const answer = 0;", newText: "export const answer = 42;" })] };
+    } else if (!transcript && edit) {
+      delta = { tool_calls: [
+        toolCall("refused", "council_edit_text", { path: "../outside.mjs", oldText: "", newText: "outside" }),
+        { ...toolCall("write", "council_edit_text", { path: "lib/answer.mjs", oldText: "",
+          newText: "// " + "payload".repeat(400) + "\nexport const answer = 0;\n" }), index: 1 },
+      ] };
+    } else if (transcript.includes('"operation":"created"') && transcript.includes("edit_rejected")
+      && !JSON.stringify(messages).includes("payload".repeat(400))) {
+      delta = { content: 'COUNCIL_CHECKPOINT\n{"completed":["准备了文件"],"validation":["尚未运行"],"remaining":["替换占位值"],"canContinue":true}' };
+    } else { response.writeHead(400).end(); return; }
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end("data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\ndata: [DONE]\n\n");
+    return;
+  }
   if (model === "router-model-tool" || model === "router-model-git") {
     const toolMessage = messages.find((message) => message?.role === "tool");
     response.writeHead(200, {

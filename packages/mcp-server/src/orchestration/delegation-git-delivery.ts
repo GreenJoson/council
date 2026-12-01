@@ -16,7 +16,7 @@ export async function commitDelegationChanges(input: {
   }
   const snapshot = await snapshotUncommittedWork({ ...input, headCommit: input.expectedHead, allowEmpty: true });
   if (snapshot.fileCount > 0) {
-    await git(["read-tree", snapshot.tree]);
+    await git(["read-tree", "--reset", snapshot.tree]);
     await git(["commit", "-m", `council: implement ${input.workItemId}`], {
       ...process.env, GIT_AUTHOR_NAME: "Council Agent", GIT_AUTHOR_EMAIL: "council@localhost",
       GIT_COMMITTER_NAME: "Council Agent", GIT_COMMITTER_EMAIL: "council@localhost",

@@ -22,7 +22,7 @@ export function delegationProjectPath(detail: Partial<Pick<TopicDetail, "topic">
 }
 
 export function delegationTaskContext(detail: DelegationDetail, item: WorkItem, maxChars: number): {
-  context: string; contextFingerprint: string;
+  context: string; requiredContext: string; contextFingerprint: string;
 } {
   const { topic } = detail;
   const accepted = detail.decisions.filter(decision => decision.status === "accepted");
@@ -40,11 +40,11 @@ export function delegationTaskContext(detail: DelegationDetail, item: WorkItem, 
     ...accepted.map(decision => `决策理由（${decision.title}）：${decision.rationale}`)].join("\n\n");
   const full = `${required}\n\n${background}`;
   const contextFingerprint = createHash("sha256").update(full).digest("hex");
-  if (full.length <= maxChars) return { context: full, contextFingerprint };
+  if (full.length <= maxChars) return { context: full, requiredContext: required, contextFingerprint };
   const notice = "\n\n[背景与决策理由已节选；执行范围以上方完整任务、约束与已接受结论为准。]";
   const available = maxChars - required.length - notice.length;
   // 预算不足以放背景时仍保留所有强制要求，不再从末尾截断它们。
-  return { context: available >= 2 ? `${required}${notice}\n\n${background.slice(0, available - 2)}` : required, contextFingerprint };
+  return { context: available >= 2 ? `${required}${notice}\n\n${background.slice(0, available - 2)}` : required, requiredContext: required, contextFingerprint };
 }
 
 /**

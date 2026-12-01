@@ -1,11 +1,14 @@
 /**
  * @input  依赖：OpenAICompatibleModelClient、ReadOnlyToolHost、项目路径/授权仓库与 ToolLoop 配置
  * @output 导出：模型请求→共享批次预算→证据凭据压缩→强制收尾的有界 AgentLoop
- * @pos    Council-owned Runtime；模型只选择工具，原始证据留在本轮内存，发送上下文始终受 Council 预算控制
+ * @pos    Council-owned Runtime；模型只选择工具，实施阶段可显式提供隔离编辑工具，旧证据只保留定额摘录，发送上下文始终受 Council 预算控制
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { parseExecutionHandoff } from "./orchestration/delegation-execution-result.js";
+import { realpath } from "node:fs/promises";
+import { EDIT_TOOL, editDefinition, editWorkspaceText, type EditReceipt } from "./workspace-edit-tool.js";
 import { createHash } from "node:crypto";
 
 import {
@@ -36,6 +39,7 @@ export interface ReadOnlyAgentLoopInput {
   gitCommitTargets?: readonly GitCommitGrant[];
   signal?: AbortSignal;
   onActivity?: () => void;
+  onRequest?: (bodyBytes: number) => void;
   onTextEvent?: (event:
     | { operation: "reset" }
     | { operation: "append"; content: string }
@@ -57,6 +61,9 @@ const CONTEXT_PRESSURE_FINAL_STEP_INSTRUCTION =
   + "带有“工具证据已压缩”标记的内容不是完整原文。若缺失部分会影响结论，必须明确判定证据不足，"
   + "列出需要重新读取的 commit、文件或行范围，不得据此宣称审核通过。";
 
+const EXECUTION_PRESSURE_INSTRUCTION =
+  "工具上下文预算已耗尽。请按任务中的 COUNCIL_CHECKPOINT 格式交接，列出已做、实际验证和下一步；能够自行继续时设置 canContinue:true。";
+
 const CONTEXT_COVERAGE_GUARD = [
   "> Council 覆盖保护：本轮因上下文预算耗尽提前收回工具，结论只覆盖当前可见证据。",
   "",
@@ -70,8 +77,9 @@ interface ToolEvidenceEntry {
   rawContent: string;
 }
 
-interface ToolEvidenceBatch {
-  entries: ToolEvidenceEntry[];
+interface SavedExcerpt {
+  index: number;
+  message: Extract<ModelMessage, { role: "tool" }>;
 }
 
 function contextChars(messages: readonly ModelMessage[]): number {
@@ -172,48 +180,18 @@ function compactEvidence(
   }`;
 }
 
-function toolMessageIndex(
-  messages: readonly ModelMessage[],
-  callId: string,
-): number {
-  return messages.findIndex((message) =>
-    message.role === "tool" && message.toolCallId === callId);
-}
-
-function compactBatch(
-  messages: ModelMessage[],
-  batch: ToolEvidenceBatch,
-  maximum: number,
-): void {
-  const budgets = allocateSharedBudgets(
-    batch.entries.map((entry) => entry.rawContent.length),
-    maximum,
-  );
-  batch.entries.forEach((entry, index) => {
-    const messageIndex = toolMessageIndex(messages, entry.call.id);
-    if (messageIndex < 0) {
-      return;
-    }
-    messages[messageIndex] = {
-      role: "tool",
-      toolCallId: entry.call.id,
-      content: compactEvidence(entry, budgets[index] ?? 0),
-    };
-  });
-}
-
 function compactSeenBatchesUntil(
   messages: ModelMessage[],
-  batches: readonly ToolEvidenceBatch[],
+  batches: SavedExcerpt[][],
   maximumContextChars: number,
   requiredAdditionalChars: number,
-  compactedBatchChars: number,
 ): void {
-  for (const batch of batches) {
-    if (contextChars(messages) + requiredAdditionalChars <= maximumContextChars) {
-      return;
+  let total = contextChars(messages) + requiredAdditionalChars;
+  while (total > maximumContextChars && batches.length) {
+    for (const { index, message } of batches.shift()!) {
+      total -= messages[index]!.content.length - message.content.length;
+      messages[index] = message;
     }
-    compactBatch(messages, batch, compactedBatchChars);
   }
 }
 
@@ -229,7 +207,7 @@ function toolErrorContent(error: unknown): string {
   }
   return JSON.stringify({
     error: "tool_failed",
-    message: "只读工具执行失败。",
+    message: "工具执行失败，请检查路径与参数。",
   });
 }
 
@@ -252,7 +230,12 @@ export class ReadOnlyAgentLoop {
     private readonly config: CouncilConfig,
   ) {}
 
-  async generate(input: ReadOnlyAgentLoopInput): Promise<string> {
+  generate(input: ReadOnlyAgentLoopInput): Promise<string> {
+    return this.run(input, "discussion");
+  }
+
+  protected async run(input: ReadOnlyAgentLoopInput, mode: "discussion" | "execution" | "inspection", onEdit?: (receipt: EditReceipt) => void): Promise<string> {
+    const editRoot = mode === "execution" && input.projectPath ? await realpath(input.projectPath) : undefined;
     const host = input.projectPath
       ? await ReadOnlyToolHost.create(
           input.projectPath,
@@ -263,29 +246,31 @@ export class ReadOnlyAgentLoop {
     const messages: ModelMessage[] = [
       { role: "user", content: input.prompt },
     ];
-    const evidenceBatches: ToolEvidenceBatch[] = [];
+    const evidenceBatches: SavedExcerpt[][] = [];
+    const definitions = editRoot && host ? [...host.definitions, editDefinition] : host?.definitions;
     const compactedBatchChars = Math.floor(
       this.config.maxOutputChars / this.config.toolLoopMaxSteps,
     );
     let forceContextFinal = false;
 
     for (let step = 1; step <= this.config.toolLoopMaxSteps; step += 1) {
-      const finalInstruction = forceContextFinal
-        ? CONTEXT_PRESSURE_FINAL_STEP_INSTRUCTION
-        : FINAL_STEP_INSTRUCTION;
+      const pressureInstruction = mode === "execution" ? EXECUTION_PRESSURE_INSTRUCTION : CONTEXT_PRESSURE_FINAL_STEP_INSTRUCTION;
+      if (forceContextFinal && mode === "inspection") {
+        throw new OpenAICompatibleRuntimeError("审核上下文不足以核对当前证据。", false, "tool_context_limit");
+      }
+      const finalInstruction = forceContextFinal ? pressureInstruction : FINAL_STEP_INSTRUCTION;
       compactSeenBatchesUntil(
         messages,
         evidenceBatches,
         this.config.toolLoopMaxContextChars,
         finalInstruction.length,
-        compactedBatchChars,
       );
       if (
         contextChars(messages) + finalInstruction.length
         > this.config.toolLoopMaxContextChars
       ) {
         throw new OpenAICompatibleRuntimeError(
-          "只读 ToolLoop 的初始提示与必要收尾指令超过配置上限。",
+          "模型工具循环的初始提示与必要收尾指令超过配置上限。",
           false,
           "tool_context_limit",
         );
@@ -306,8 +291,9 @@ export class ReadOnlyAgentLoop {
         model: input.model,
         apiKey: input.apiKey,
         messages,
-        ...(host && !finalStep ? { tools: host.definitions } : {}),
+        ...(host && !finalStep ? { tools: definitions } : {}),
         ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.onRequest ? { onRequest: input.onRequest } : {}),
         ...(input.onActivity ? { onActivity: input.onActivity } : {}),
         ...(input.onTextEvent ? { onTextEvent: input.onTextEvent } : {}),
       });
@@ -318,10 +304,16 @@ export class ReadOnlyAgentLoop {
          */
         if (!result.content.trim()) {
           throw new OpenAICompatibleRuntimeError(
-            "只读 ToolLoop 没有返回公开文本。",
+            "模型工具循环没有返回公开文本。",
             true,
             "empty_response",
           );
+        }
+        if (forceContextFinal && mode === "execution") {
+          if (!parseExecutionHandoff(result.content)) {
+            throw new OpenAICompatibleRuntimeError("任务上下文已耗尽，缺少可接续的交接记录。", false, "tool_context_limit");
+          }
+          return result.content;
         }
         return forceContextFinal
           ? applyContextCoverageGuard(result.content, this.config.maxOutputChars)
@@ -351,17 +343,19 @@ export class ReadOnlyAgentLoop {
         content: result.content,
         toolCalls: result.toolCalls,
       };
-      const seenCallIds = new Set<string>();
+      if (mode === "execution") {
+        // 模型已消费上轮读取结果。继续编辑时只携带旧摘录，最新一次读取仍可完整使用。
+        for (const batch of evidenceBatches.splice(0)) {
+          for (const excerpt of batch) messages[excerpt.index] = excerpt.message;
+        }
+      }
+      const edits: string[] = [];
+      if (new Set(result.toolCalls.map(call => call.id)).size !== result.toolCalls.length) {
+        throw new OpenAICompatibleRuntimeError("模型返回了重复 Tool Call ID。", true, "invalid_response");
+      }
       const entries: ToolEvidenceEntry[] = [];
       for (const call of result.toolCalls) {
-        if (seenCallIds.has(call.id)) {
-          throw new OpenAICompatibleRuntimeError(
-            "模型返回了重复 Tool Call ID。",
-            true,
-            "invalid_response",
-          );
-        }
-        seenCallIds.add(call.id);
+        input.signal?.throwIfAborted();
         input.onToolEvent?.({
           type: "tool.requested",
           callId: call.id,
@@ -373,9 +367,16 @@ export class ReadOnlyAgentLoop {
           toolName: call.name,
         });
         let content: string;
+        let receipt: EditReceipt | undefined;
         try {
-          content = (await host.execute(call, input.signal)).content;
+          if (editRoot && call.name === EDIT_TOOL) {
+            receipt = await editWorkspaceText(editRoot, call, this.config.toolLoopMaxFileBytes, input.signal);
+            content = JSON.stringify(receipt);
+          } else {
+            content = (await host.execute(call, input.signal)).content;
+          }
         } catch (error) {
+          input.signal?.throwIfAborted();
           content = toolErrorContent(error);
         }
         input.onToolEvent?.({
@@ -383,7 +384,15 @@ export class ReadOnlyAgentLoop {
           callId: call.id,
           toolName: call.name,
         });
-        entries.push({ call, rawContent: content });
+        if (receipt) onEdit?.(receipt);
+        if (editRoot && call.name === EDIT_TOOL) edits.push(content);
+        else entries.push({ call, rawContent: content });
+      }
+      // 写入已在工作区落盘，后续回合只需回执；读取证据继续保持完整的调用/响应配对。
+      if (edits.length) {
+        messages.push({ role: "user", content: "Council 编辑工具回执（文件可重新读取）：\n" + edits.join("\n") });
+        assistantMessage.toolCalls = entries.map(entry => entry.call);
+        if (!entries.length) continue;
       }
       const toolMessageOverhead = entries.reduce(
         (total, entry) => total + entry.call.id.length,
@@ -396,13 +405,12 @@ export class ReadOnlyAgentLoop {
       const requiredAdditionalChars = messageChars(assistantMessage)
         + toolMessageOverhead
         + desiredBatchChars
-        + CONTEXT_PRESSURE_FINAL_STEP_INSTRUCTION.length;
+        + pressureInstruction.length;
       compactSeenBatchesUntil(
         messages,
         evidenceBatches,
         this.config.toolLoopMaxContextChars,
         requiredAdditionalChars,
-        compactedBatchChars,
       );
       messages.push(assistantMessage);
       const remainingContextChars = Math.max(
@@ -410,7 +418,7 @@ export class ReadOnlyAgentLoop {
         this.config.toolLoopMaxContextChars
           - contextChars(messages)
           - toolMessageOverhead
-          - CONTEXT_PRESSURE_FINAL_STEP_INSTRUCTION.length,
+          - pressureInstruction.length,
       );
       const sharedBatchBudget = Math.min(
         this.config.maxOutputChars,
@@ -420,23 +428,39 @@ export class ReadOnlyAgentLoop {
         entries.map((entry) => entry.rawContent.length),
         sharedBatchBudget,
       );
+      const excerptBudgets = allocateSharedBudgets(entries.map(entry => entry.rawContent.length), compactedBatchChars);
+      const excerpts: SavedExcerpt[] = [];
       entries.forEach((entry, index) => {
+        const budget = budgets[index] ?? 0;
+        const smaller = excerptBudgets[index] ?? 0;
+        if (smaller < Math.min(entry.rawContent.length, budget)) {
+          excerpts.push({ index: messages.length, message: {
+            role: "tool", toolCallId: entry.call.id, content: compactEvidence(entry, smaller),
+          } });
+        }
         messages.push({
           role: "tool",
           toolCallId: entry.call.id,
           content: compactEvidence(entry, budgets[index] ?? 0),
         });
       });
-      evidenceBatches.push({ entries });
+      if (excerpts.length) evidenceBatches.push(excerpts);
       if (sharedBatchBudget < desiredBatchChars) {
         forceContextFinal = true;
       }
     }
 
     throw new OpenAICompatibleRuntimeError(
-      "只读 ToolLoop 已达到最大工具轮数，尚未生成最终回复。",
+      "模型工具循环已达到最大工具轮数，尚未生成最终回复。",
       false,
       "tool_steps_exhausted",
     );
+  }
+}
+
+/** 仅委派调度器使用此入口设置执行阶段的写权限。 */
+export class DelegationToolLoop extends ReadOnlyAgentLoop {
+  generateDelegation(input: ReadOnlyAgentLoopInput & { projectPath: string }, writable: boolean, onEdit?: (receipt: EditReceipt) => void): Promise<string> {
+    return this.run(input, writable ? "execution" : "inspection", onEdit);
   }
 }

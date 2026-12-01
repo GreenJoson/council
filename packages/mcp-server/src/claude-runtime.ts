@@ -80,6 +80,7 @@ export interface ClaudeRuntimeInput {
   signal?: AbortSignal;
   onActivity?: () => void;
   onProgress?: NativeRuntimeProgressListener;
+  onCompaction?: () => void;
   purpose?: "brief" | "execution" | "review";
   onTextEvent?: RuntimeTextListener;
   /** 仅显式任务委派传入；普通讨论省略后固定为 read_only。 */
@@ -259,7 +260,7 @@ function normalizeSessionId(sessionId: string | undefined): string | undefined {
 function normalizeModel(model: string | undefined): string | undefined {
   return normalizeCliOption(
     model,
-    /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/,
+    /^[A-Za-z0-9][A-Za-z0-9._:/-]*(?:\[1m\])?$/,
     () => new Error("Claude model 格式无效。"),
   );
 }
@@ -374,6 +375,7 @@ export class ClaudeRuntime {
     // 最终结果单独提取，不依赖可能截断 JSON 行的 stdout 首尾窗口。
     const decoder = new JsonLineDecoder((value) => {
       if (isRecord(value) && value.type === "result") finalResult = value;
+      if (isRecord(value) && value.type === "system" && value.subtype === "compact_boundary") input.onCompaction?.();
       progress.observe(value);
       input.onActivity?.();
       if (input.onTextEvent) observeClaudeStreamEvent(value, input.onTextEvent);

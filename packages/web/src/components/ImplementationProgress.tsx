@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import type { CSSProperties } from "react";
+import { WorktreeCleanup } from "../features/tasks/WorktreeCleanup";
 import { useState } from "react";
 import {
   buildWorkItemTree,
@@ -226,6 +227,9 @@ export function ImplementationProgress({
           </strong>
         </div>
       </header>
+      {topic.workItems.length > 0 && topic.workItems.every(item => item.status === "completed") && delegations.some(entry => entry.branchName) &&
+        <WorktreeCleanup key={topic.id} scope={{ topicId: topic.id }} />}
+
 
       {openFindings > 0 ? (
         <p className="implementation-alert">

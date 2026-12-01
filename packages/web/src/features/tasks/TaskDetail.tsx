@@ -23,6 +23,7 @@ import { BriefSection } from "./BriefSection";
 import { KIND_LABELS, SOURCE_LABELS } from "./task-labels";
 import { TaskAssetsSection } from "./TaskAssetsSection";
 import { TaskDelegationSection } from "./TaskDelegationSection";
+import { WorktreeCleanup } from "./WorktreeCleanup";
 import { TaskStatusForm } from "./TaskStatusForm";
 import { TaskTeamPanel } from "./TaskTeamPanel";
 import { useTaskDetail } from "./use-task-detail";
@@ -167,6 +168,8 @@ export function TaskDetail({
             />
           </section>
 
+          {task.status === "completed" && delegations.some(entry => entry.branchName) &&
+            <WorktreeCleanup scope={{ taskId: task.id, expectedVersion: task.version }} repository={repository} />}
           <TaskDelegationSection
             task={task}
             delegations={delegations}

@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 import { CouncilConflictError } from "../errors.js";
+import { addManagedWorktree } from "../orchestration/managed-worktree.js";
 import { snapshotUncommittedWork } from "../orchestration/delegation-workspace-snapshot.js";
 import { runBoundedProcess, type BoundedProcessMessages, type ProcessResult } from "../process-utils.js";
 
@@ -81,14 +82,14 @@ export class TeamGit {
       root, headCommit: recordedHead, allowEmpty: true, maxFileChars: this.config.maxOutputChars, git,
     });
     if (snapshot.fileCount > 0) {
-      await git(root, ["read-tree", snapshot.tree]);
+      await git(root, ["read-tree", "--reset", snapshot.tree]);
       await git(root, ["commit", "-m", `council: team checkpoint ${workItemId}`], { ...process.env, ...COUNCIL_IDENTITY });
     }
     return (await git(root, ["rev-parse", "HEAD"])).trim();
   }
 
   async addWorktree(repoRoot: string, branchName: string, worktreePath: string, base: string): Promise<void> {
-    await this.ok(repoRoot, ["worktree", "add", "-b", branchName, worktreePath, base]);
+    await addManagedWorktree((cwd, args) => this.ok(cwd, args), repoRoot, branchName, worktreePath, base);
   }
 
   /** 派发失败时的尽力清理；不抛错，避免掩盖真正的失败原因。 */

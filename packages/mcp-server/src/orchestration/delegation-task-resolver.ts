@@ -22,6 +22,7 @@ export interface ResolvedDelegationTask {
   item: WorkItem;
   topicId?: string;
   context: string;
+  requiredContext: string;
   contextFingerprint: string;
   projectPath: string;
 }

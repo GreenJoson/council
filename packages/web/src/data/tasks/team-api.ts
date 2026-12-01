@@ -72,6 +72,7 @@ function parseExecution(value: unknown, path: string): NonNullable<WorkItemDeleg
   const optionalNumber = (key: string) => readOptionalNumber(record, key, path);
   const optionalString = (key: string) => readOptionalString(record, key, path);
   const entries = {
+    firstProgressMs: optionalNumber("firstProgressMs"),
     turnsUsed: optionalNumber("turnsUsed"),
     turnLimit: optionalNumber("turnLimit"),
     toolCalls: optionalNumber("toolCalls"),

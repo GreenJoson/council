@@ -18,7 +18,7 @@ import { CodexRuntime, CodexRuntimeError } from "../codex-runtime.js";
 import { logger } from "../logger.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "../pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "../project-path.js";
-import { buildTrustedPrompt } from "../prompt-budget.js";
+import { buildAgentDiscussionPrompt } from "../discussion-context.js";
 export interface CodexAgentAdapterOptions {
   adapterId?: string;
   maxContextChars: number;
@@ -55,28 +55,11 @@ function formatTrustedPrefix(input: AgentInvocation): string {
   ].join("\n");
 }
 
-function formatPublicTranscript(input: AgentInvocation): string {
-  return input.context.messages
-    .filter((message) => message.id !== input.requestMessageId)
-    .map((message) => [
-      `### ${message.actorId} / ${message.kind} / ${message.createdAt}`,
-      message.content,
-    ].join("\n"))
-    .join("\n\n") || "暂无公开消息。";
-}
-
-function buildPrompt(input: AgentInvocation, maximum: number): string {
+function buildPrompt(input: AgentInvocation, maximum: number, events: AgentInvocationOptions["runtimeEvents"]): string {
   const trustedPrefix = formatTrustedPrefix(input);
-  return buildTrustedPrompt({
-    trustedPrefix,
-    transcriptHeader: "\n\n# 已公开的讨论记录\n",
-    transcript: formatPublicTranscript(input),
-    truncationMarker: "[较早公开记录已截断，只保留最新上下文]\n",
-    maxChars: maximum,
-    trustedOverflowError: () => {
-      const message = "Codex Agent 的可信议题与本轮指令超过上下文上限。";
-      return new AgentInvocationError(message, false, message);
-    },
+  return buildAgentDiscussionPrompt(input, events, trustedPrefix, maximum, () => {
+    const message = "Codex Agent 的可信议题与本轮指令超过上下文上限。";
+    return new AgentInvocationError(message, false, message);
   });
 }
 
@@ -133,7 +116,7 @@ export class CodexAgentAdapter implements AgentAdapter {
       const message = "Codex Agent 需要议题提供绝对项目目录。";
       throw new AgentInvocationError(message, false, message);
     }
-    const prompt = buildPrompt(input, this.options.maxContextChars);
+    const prompt = buildPrompt(input, this.options.maxContextChars, options.runtimeEvents);
     const eventMeta = {
       schemaVersion: 1 as const,
       runId: input.runId,

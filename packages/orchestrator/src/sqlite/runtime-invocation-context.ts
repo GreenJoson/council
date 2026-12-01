@@ -1,12 +1,13 @@
 /**
  * @input  依赖：Council SQLite、RuntimeBinding 仓储、公开消息 codec 与议题上下文读取器
- * @output 导出：议题级请求去重、首轮全上下文和 session 增量上下文构建（同题盲答时屏蔽同一 Run 里其他 Agent 的回答）
+ * @output 导出：议题级请求去重、带早期议题摘录的有界首轮及 session 增量上下文（同题盲答时屏蔽同一 Run 里其他 Agent 的回答）
  * @pos    SQLiteCouncilStore 的 RuntimeBinding 调用上下文职责
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
 import type { DatabaseSync } from "node:sqlite";
+import { DISCUSSION_MEMORY_EXCERPT_CHARS } from "../constants.js";
 import { InvalidRunStateError } from "../errors.js";
 import type {
   BlindContextFilter,
@@ -31,7 +32,7 @@ export interface RuntimeInvocationContextDependencies {
   database: DatabaseSync;
   runtimeBindings: RuntimeBindingRepository;
   contextMessageLimit: number;
-  getTopicContext: (topicId: string) => Promise<CouncilTopicContext>;
+  getTopicContext: (topicId: string, after?: RuntimeBindingCursor) => Promise<CouncilTopicContext>;
 }
 
 function nonEmptyString(value: unknown, path: string): string {
@@ -118,59 +119,51 @@ export async function loadRuntimeBindingInvocationContext(
       );
     }
   }
-  const topic = await getTopicContext(binding.topicId);
-  if (
-    !binding.sessionId
-    || !binding.cursor
-    || binding.transportKind === "openai-sessionless"
-  ) {
-    if (requestMessageId) {
-      const request = topic.messages.find((message) => message.id === requestMessageId);
-      if (!request || request.actorId !== "human") {
-        throw new InvalidRunStateError(
-          "当前请求必须是 RuntimeBinding 首轮上下文中的 human 消息。",
-        );
-      }
-    }
-    const { visible, consumedCursor } = withBlindFilter(topic.messages, blind);
-    return {
-      binding,
-      topic: { ...topic, messages: visible },
-      firstTurn: true,
-      ...(consumedCursor ? { consumedCursor } : {}),
-    };
+  const cursor = binding.sessionId && binding.transportKind !== "openai-sessionless" ? binding.cursor : undefined;
+  const topic = await getTopicContext(binding.topicId, cursor);
+  let page = topic.messages;
+  if (requestMessageId && !page.some(message => message.id === requestMessageId)) {
+    // 并发发帖可能把已冻结的问题挤出最近一页。按原消息定位，避免误答后来的一条。
+    const rows = database.prepare(`
+      SELECT id, topic_id, author_actor_id, kind, content, created_at FROM messages
+      WHERE topic_id = ? AND (created_at, id) <=
+        (SELECT created_at, id FROM messages WHERE topic_id = ? AND id = ?)
+      ORDER BY created_at DESC, id DESC LIMIT ?
+    `).all(binding.topicId, binding.topicId, requestMessageId, contextMessageLimit) as unknown as RuntimeMessageRow[];
+    page = decodeCouncilMessageRows(rows.reverse(), binding.topicId);
   }
-  const rows = database.prepare(`
-    SELECT id, topic_id, author_actor_id, kind, content, created_at
-    FROM messages
-    WHERE topic_id = ?
-      AND (
-        created_at > ?
-        OR (created_at = ? AND id > ?)
-      )
-    ORDER BY created_at ASC, id ASC
-    LIMIT ?
-  `).all(
-    binding.topicId,
-    binding.cursor.createdAt,
-    binding.cursor.createdAt,
-    binding.cursor.messageId,
-    contextMessageLimit,
-  ) as unknown as RuntimeMessageRow[];
-  const messages = decodeCouncilMessageRows(rows, binding.topicId);
-  if (requestMessageId) {
-    const request = messages.find((message) => message.id === requestMessageId);
-    if (!request || request.actorId !== "human") {
-      throw new InvalidRunStateError(
-        "当前请求必须是 RuntimeBinding 游标后的 human 消息，拒绝重复或越序调用。",
-      );
-    }
+  const messages = page.filter(message => !cursor || message.createdAt > cursor.createdAt
+    || (message.createdAt === cursor.createdAt && message.id > cursor.messageId));
+  if (requestMessageId && !messages.some(message => message.id === requestMessageId && message.actorId === "human")) {
+    throw new InvalidRunStateError("当前请求必须是当前议题中尚未消费的 human 消息，拒绝重复或越序调用。");
+  }
+  const first = messages[0];
+  let hasOlder = false;
+  if (first && messages.length === contextMessageLimit) {
+    // 冷启动与长时间离席的 Agent 保留窗口前的关键发言，SQL 只取短摘录。
+    const excerptHead = Math.floor(DISCUSSION_MEMORY_EXCERPT_CHARS * 5 / 8);
+    const rows = database.prepare(`
+      SELECT id, topic_id, author_actor_id, kind, created_at,
+        CASE WHEN length(content) <= ? THEN content
+          ELSE substr(content, 1, ?) || ' … ' || substr(content, ?) END AS content
+      FROM messages WHERE topic_id = ? AND (created_at, id) < (?, ?)
+        AND (created_at, id) > (?, ?) AND (author_actor_id = 'human' OR kind IN ('synthesis', 'brief'))
+      ORDER BY CASE WHEN kind IN ('brief','synthesis') THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ?
+    `).all(DISCUSSION_MEMORY_EXCERPT_CHARS, excerptHead, -(DISCUSSION_MEMORY_EXCERPT_CHARS - excerptHead - 3),
+      binding.topicId, first.createdAt, first.id, cursor?.createdAt ?? "", cursor?.messageId ?? "",
+      Math.max(1, Math.ceil(contextMessageLimit / 8))) as unknown as RuntimeMessageRow[];
+    const older = decodeCouncilMessageRows(rows, binding.topicId).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    messages.unshift(...older.map(message => ({ ...message, memoryExcerpt: true as const })));
+    // 窗口外可能还有被盲答规则遮挡的回复，不跨越它推进消费游标。
+    hasOlder = Boolean(blind && database.prepare(`SELECT 1 FROM messages WHERE topic_id = ?
+      AND (created_at, id) < (?, ?) AND (created_at, id) > (?, ?) AND created_at >= ? LIMIT 1`)
+      .get(binding.topicId, first.createdAt, first.id, cursor?.createdAt ?? "", cursor?.messageId ?? "", blind.since));
   }
   const { visible, consumedCursor } = withBlindFilter(messages, blind);
   return {
     binding,
     topic: { ...topic, messages: visible },
-    firstTurn: false,
-    ...(consumedCursor ? { consumedCursor } : {}),
+    firstTurn: !cursor,
+    ...(consumedCursor && !hasOlder ? { consumedCursor } : {}),
   };
 }

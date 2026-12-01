@@ -279,6 +279,7 @@ function parseDelegationExecution(value: unknown): NonNullable<WorkItemDelegatio
   const phase = stringValue(record, "phase");
   if (phase !== "brief" && phase !== "execution" && phase !== "commit" && phase !== "review") throw new Error("执行阶段无效");
   return { phase, phaseStartedAt: stringValue(record, "phaseStartedAt"), lastActivityAt: stringValue(record, "lastActivityAt"),
+    ...(record.firstProgressMs !== undefined ? { firstProgressMs: integerValue(record, "firstProgressMs", 0) } : {}),
     ...(record.turnsUsed !== undefined ? { turnsUsed: integerValue(record, "turnsUsed", 0) } : {}),
     ...(record.turnLimit !== undefined ? { turnLimit: integerValue(record, "turnLimit", 1) } : {}),
     ...(record.segmentsUsed !== undefined ? { segmentsUsed: integerValue(record, "segmentsUsed", 0) } : {}),
@@ -398,6 +399,10 @@ function parseFailure(value: unknown): OrchestrationFailure {
 export function parseOrchestrationCapabilities(value: unknown): OrchestrationCapabilities {
   const record = recordValue(value, "capabilities");
   return {
+    agentAvatars: record.agentAvatars === undefined ? [] : arrayValue(record, "agentAvatars", item => {
+      const avatar = recordValue(item, "agentAvatar");
+      return { agentId: stringValue(avatar, "agentId"), actorId: stringValue(avatar, "actorId"), avatarId: stringValue(avatar, "avatarId") };
+    }),
     adapters: arrayValue(record, "adapters", (item) => parseAdapter(item)),
     defaultPolicy: parsePolicy(record.defaultPolicy),
   };
@@ -653,6 +658,15 @@ function parseDistribution(value: unknown, path: string): CycleMetrics["rounds"]
 export function parseProjectActivity(value: unknown): ProjectActivity {
   const record = recordValue(value, "project activity");
   return {
+    ...(record.workingTopics !== undefined ? { workingTopics: arrayValue(record, "workingTopics", item => {
+      const row = recordValue(item, "topic activity");
+      if (typeof row.running !== "boolean") throw new Error("议题活动状态无效");
+      return { topicId: stringValue(row, "topicId"), running: row.running, startedAt: stringValue(row, "startedAt") };
+    }) } : {}),
+    ...(record.attentionTopicIds !== undefined ? { attentionTopicIds: arrayValue(record, "attentionTopicIds", item => {
+      if (typeof item !== "string") throw new Error("待处理议题无效");
+      return item;
+    }) } : {}),
     activeAgents: integerValue(record, "activeAgents"),
     attention: integerValue(record, "attention"),
   };

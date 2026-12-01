@@ -1,3 +1,4 @@
+import type { WorktreeCleanupScope, WorktreeCleanupResult } from "./task-repository";
 /**
  * @input  依赖：http-client 统一请求/URL 构造、task-api 与 orchestration-api 严格解析器
  * @output 导出：HttpTaskRepository（/api/v1/tasks 全量 REST 实现，PUT 可带 brief，委派可带 kind=image 与 inputAssetIds；
@@ -121,6 +122,7 @@ export class HttpTaskRepository implements TaskRepository {
         requestedPermission: input.requestedPermission,
         // 与议题入口一致：未选择时按人工验收提交，避免服务端默认值悄悄变化。
         completionPolicy: input.completionPolicy ?? "human",
+        ...(input.useTaskBrief ? { useTaskBrief: true } : {}),
         ...(input.acceptanceCriteria ? { acceptanceCriteria: input.acceptanceCriteria } : {}),
         ...(input.createInitialBaseline !== undefined
           ? { createInitialBaseline: input.createInitialBaseline }
@@ -129,6 +131,18 @@ export class HttpTaskRepository implements TaskRepository {
         inputAssetIds: input.inputAssetIds ?? [],
       }),
     );
+  }
+
+  async cleanupWorktrees(scope: WorktreeCleanupScope): Promise<WorktreeCleanupResult> {
+    const url = "topicId" in scope
+      ? createApiUrl(this.#baseUrl, `/api/v1/topics/${encodeURIComponent(scope.topicId)}/actions/cleanup-worktrees`)
+      : this.#taskUrl(scope.taskId, "/actions/cleanup-worktrees");
+    return requestApiData(this.#fetcher, url, value => {
+      const result = value as Partial<WorktreeCleanupResult> | null;
+      if (!result || !Number.isSafeInteger(result.removed) || !Array.isArray(result.retained)
+        || result.retained.some(row => !row || typeof row.branch !== "string" || typeof row.reason !== "string")) throw new Error("清理结果无效。");
+      return { removed: result.removed!, retained: result.retained };
+    }, jsonRequest({ confirmed: true, ...("taskId" in scope ? { expectedVersion: scope.expectedVersion } : {}) }));
   }
 
   async cancelTaskDelegation(delegationId: string): Promise<WorkItemDelegation> {

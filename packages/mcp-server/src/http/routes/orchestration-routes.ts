@@ -95,7 +95,15 @@ export function registerOrchestrationRoutes(app: Express, context: HttpRouteCont
     const params = parse(topicParamsSchema, request.params);
     const body: unknown = request.body;
     const input = parse(createRunBodySchema, body);
-    const run = await orchestration.createRun(params.topicId, input.plan, {
+    const plan = input.plan.map(round => {
+      if (round.instruction !== undefined) return { ...round, instruction: round.instruction };
+      const message = database.getMessage(round.requestMessageId!);
+      if (message.topicId !== params.topicId || message.actorId !== "human") {
+        throw new HttpError(400, "本轮指令只能引用当前议题中用户已发布的消息。");
+      }
+      return { ...round, instruction: message.content };
+    });
+    const run = await orchestration.createRun(params.topicId, plan, {
       confirmationBeforeCompletion: input.confirmationBeforeCompletion,
     });
     sendSuccess(response, run, "编排运行已创建。", 201);

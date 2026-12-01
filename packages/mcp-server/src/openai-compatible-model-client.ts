@@ -48,6 +48,7 @@ export interface ModelClientInput {
   tools?: readonly ModelToolDefinition[];
   signal?: AbortSignal;
   onActivity?: () => void;
+  onRequest?: (bodyBytes: number) => void;
   onTextEvent?: (event:
     | { operation: "reset" }
     | { operation: "append"; content: string }
@@ -503,6 +504,13 @@ export class OpenAICompatibleModelClient {
     const signal = input.signal
       ? AbortSignal.any([input.signal, timeoutSignal])
       : timeoutSignal;
+    const body = JSON.stringify({
+      model: input.model,
+      messages: apiMessages(input.messages),
+      stream: true,
+      ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
+    });
+    input.onRequest?.(Buffer.byteLength(body));
     try {
       response = await fetch(completionEndpoint(input.baseUrl), {
         method: "POST",
@@ -510,12 +518,7 @@ export class OpenAICompatibleModelClient {
           "Authorization": `Bearer ${input.apiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          model: input.model,
-          messages: apiMessages(input.messages),
-          stream: true,
-          ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
-        }),
+        body,
         signal,
       });
     } catch (error) {
@@ -548,6 +551,7 @@ export class OpenAICompatibleModelClient {
           this.maxOutputChars * TRANSPORT_BUFFER_MULTIPLIER,
         );
         const result = parseCompletionBody(body);
+        input.onActivity?.();
         if (result.content) {
           input.onTextEvent?.({ operation: "replace", content: result.content });
         }

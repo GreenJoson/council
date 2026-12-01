@@ -4,9 +4,11 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `discussion-context.ts` | 议题上下文 | 将近期原文与带出处的旧消息摘录装入字符预算，记录历史压缩前后的字符数 |
 | `native-runtime-progress.ts` | 协议边界 | 原生 CLI 会话、回合、工具计数白名单与结构化失败分类 |
 | `schema-v17-migration.ts` | 迁移步骤 | 追加私有委派检查点，保留旧记录 |
 | `schema-v19-migration.ts` | 迁移步骤 | 资产库：新增 assets/asset_links 两表、两索引与内容 revision 触发器，不动旧表 |
+| `schema-v21-migration.ts` | 迁移步骤 | 在 Agent 定义中保存独立头像，旧记录使用默认外观 |
 | `schema-v20-migration.ts` | 迁移步骤 | Worker 团队：新增 task_teams/task_workers 两表、索引与编排 revision 触发器；委派表追加 team_worker 列，单活跃委派索引只约束主委派 |
 | `schema-v18-migration.ts` | 迁移步骤 | 任务一等化：重建实施项/委派/审计三表，topic_id 可空，追加 kind/source/priority/project_path/brief 与 scope_key 树唯一性 |
 | `schema-v15-migration.ts` | 迁移步骤 | 冻结完成策略与验收标准，约束人工验收；历史记录保留审核即完成语义 |
@@ -47,8 +49,9 @@
 | `acp-runtime-registry.ts` | Runtime 注册 | 声明 Kimi、Gemini、Grok、Codex、Claude Agent 到 ACP 命令、模型选择协议、启动参数和 Runtime 能力的受控映射；实际授权再与独立 Council policy 取交集 |
 | `acp-delegated-runtime.ts` | DelegatedRuntime | 通过 ACP 管理每 RuntimeBinding 常驻进程/session、当前及已关联仓库的只读文件、单工具 Git MCP、审批拒绝、取消与恢复 |
 | `openai-compatible-model-client.ts` | ModelClient | 有界调用流式 OpenAI Chat Completions 兼容 Provider，解析公开文本与 Tool Call，并分类脱敏错误 |
+| `workspace-edit-tool.ts` / `workspace-draft-policy.ts` | 隔离编辑 | 精确替换、原子创建及共用的草稿交付检查 |
 | `read-only-tool-host.ts` | ToolHost | 以本轮仓库白名单和 realpath 限制当前/关联仓库，提供读文本、列目录、搜索文本和受控已提交 Git diff，拒绝敏感配置、符号链接逃逸与所有写操作 |
-| `read-only-agent-loop.ts` | AgentLoop | 让同轮工具共享结果预算，保留本轮原始证据并将已读旧结果压成带哈希的首尾凭据；上下文吃紧时收回工具强制收尾并追加 blocking 覆盖保护，只有初始可信提示自身超限才失败关闭 |
+| `read-only-agent-loop.ts` | AgentLoop | 读工具共享结果预算，旧证据按预算折叠。讨论保持只读，显式实施可用文本编辑回执继续执行 |
 | `read-only-git-diff.ts` | Git 安全边界 | 只接受本轮白名单中的当前/一层同级仓库，将 commit/ref 解析为 OID，过滤敏感路径后用固定 argv 生成有界 patch 或统计摘要，并阻止软链逃逸 |
 | `trusted-git-targets.ts` | Git 授权桥 | 自动圆桌只从服务端阶段指令提取白名单；Composer 手动 @Agent 会移除自由文本伪造授权，再从议题最新结构化提交关联继承仓库/commit |
 | `read-only-git-mcp.ts` | Delegated 工具桥 | 只向获授权 ACP Runtime 暴露支持 `repository` 参数的 `council_git_diff`；复用同一 sidecar，不暴露 Council 写工具或 Shell |
@@ -56,6 +59,7 @@
 | `claude-client.ts` | 适配 | 组装公开上下文、恢复 session，并在成功后写入共享数据库 |
 | `provider-catalog.ts` | 配置入口 | 严格加载打包 catalog，集中提供 Provider 模板与受控 BrandAsset 元数据 |
 | `model-router-store.ts` | 数据 | 事务管理 Provider、Agent、单调 configRevision、Actor/alias 与 BrandAsset；支持已删除 Provider 原行复活，并阻止系统身份修改与活动 Run 下的危险变更 |
+| `local-model-discovery.ts` | 模型目录 | 通过 Claude 初始化、Codex 分页或 ACP 会话读取本机连接公开的模型，使用临时目录和有界子进程 |
 | `model-router-service.ts` | 应用 | 校验 Provider/Agent 命令、补偿 Keychain 写入/轮换、组合公开快照并执行连接测试；重建同模板 Provider 时复活旧行而非制造重复配置 |
 | `keychain-secret-store.ts` | 安全边界 | 将远程 Provider API Key 隔离到 macOS Keychain，并区分凭据不存在与命令故障 |
 | `config.ts` | 配置 | 集中校验通用运行参数、独立 CLI 事件流、委派 Git 检查预算与 Codex 生图开关/沙箱/超时/静默上限/产物上限（`COUNCIL_CODEX_IMAGE_*`，沙箱只接受 workspace-write）、P3 流水线阶段数与修订轮数上限（`COUNCIL_PIPELINE_MAX_STAGES`/`COUNCIL_PIPELINE_MAX_REVISIONS`）、P4 Worker 并行上限（`COUNCIL_WORKER_MAX_PARALLEL`）与 Lead MCP 继承用的 `collectCouncilEnv()`，并导出 loopback 判定；stdio MCP 额外要求不可由工具覆盖的调用者 Actor alias，并持有本机 HTTP 服务地址（仅 loopback）与转发超时，HTTP 不受该必填项影响 |

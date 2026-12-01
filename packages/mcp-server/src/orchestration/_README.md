@@ -21,6 +21,7 @@
 | `execution-manager.ts` | 执行 | 快速响应后执行 claim/drive，同时续租 Run 与 RuntimeBinding，并周期扫描活动运行和有界关闭 |
 | `service.ts` | 装配与生命周期 | 组装 store、注册表、attention/audit、编排器、执行管理器、CycleDriver 与产品服务；持有配置锁、决策写入器/审核账本挂载、initialize/shutdown 与空闲绑定回收，对外以同名同签名转发注册表与产品服务；`createProductionOrchestrationService` 在此；工厂另建独立数据库连接装配 P3 `PipelineService`（`attachPipelines`/`pipelines`），一次性调用与委派均经本服务转发，`initialize` 在委派恢复后启动流水线对账，shutdown/close 同步停止；同样装配 P4 `TeamService`（`attachTeams`/`teams`：注入 Lead MCP 入口、`collectCouncilEnv()` 与回环 HTTP 地址，`initialize` 在委派恢复后对账团队）；Claude CLI 可用性检查返回声明能力（含 `image_input`） |
 | `agent-registry.ts` | Agent 注册表 | 固定 Actor 与适配器注册（重复注册即关闭 store 并拒绝）、capabilities 快照与 TTL 刷新、动态 Agent 同步、冻结周期的 Agent/Provider/Runtime 修订与授权能力；可用性检查可返回 `{ available, runtimeCapabilities }`，探针声明随 TTL/指纹缓存覆盖并重算授权（Codex 生图能力由此生效）；`transportKindForProtocol` 在此导出 |
+| `managed-worktree.ts` | 工作树 | 首次检出排除依赖；核对项目归属、分支合并关系和本地文件后移除关联工作树 |
 | `product-service.ts` | 产品用例 | 圆桌周期开始/读取/作答/提交修复/放弃、Run 创建/启动/批准/取消/恢复（模型调用前 fail-fast）、实施计划生成、RuntimeBinding 列表/关闭/重开、Provider/Agent 设置变更与委派单项/批量/接续/取消（图像委派启动前强制刷新探针，执行者 granted 须含 `image_generate`）；`invokeOneShot` 是单次只读 Agent 调用骨架（任务规划与流水线 brief/review 共用，不建 Run），`listAgentCandidates` 给流水线挑默认 Agent；Composer 手动 @Agent 从议题最新结构化提交记录继承跨仓库白名单，自由 instruction 不能自行扩大授权 |
 | `cycle-metrics.ts` | 度量 | 从既有落库状态推算轮次、墙钟耗时、提问次数、缺失 verdict 与「决策正文 == 最终 synthesis」一致性核对 |
 | `project-activity.ts` | 度量 | 同项目活动 Agent 计数：running/waiting_agent 的 Run + executing/reviewing 的委派；queued/waiting_user/changes_requested 在等别人，不算 |
@@ -79,7 +80,7 @@ read/search/think 与该精确工具名仅允许单次，execute/edit/delete/mov
 RuntimeBinding 保存的 session ID 执行 `session/resume`；accepted 决策、配置变化、手动
 关闭、空闲回收与服务退出都会有界取消并终止对应进程树。
 
-兼容 API Provider 没有供应商 DelegatedRuntime，因此走 Council 自己的只读 AgentLoop。
+兼容 API Provider 没有供应商 DelegatedRuntime，普通讨论走 Council 自有的只读 AgentLoop。任务执行由 compatible-delegation-runtime 校验授权工作区，并按阶段提供文本编辑工具。
 ModelClient 只负责通信与 Tool Call；ToolHost 提供项目内文本读取、目录枚举、文本搜索和
 受控已提交 Git diff；
 AgentLoop 负责“模型请求 → 工具执行 → 结果回传 → 继续推理”。这条路径没有 Shell、

@@ -129,6 +129,7 @@ if (mode === "fresh") {
       ALTER TABLE provider_profiles DROP COLUMN config_revision;
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
+      ALTER TABLE agent_definitions DROP COLUMN avatar_id;
       ALTER TABLE agent_definitions DROP COLUMN config_revision;
       DELETE FROM schema_migrations WHERE version >= 4;
       PRAGMA user_version = 3;
@@ -198,6 +199,7 @@ if (mode === "fresh") {
     database.exec(`
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
+      ALTER TABLE agent_definitions DROP COLUMN avatar_id;
     `);
     removeVersionTenProviderBinding(database);
   } finally {

@@ -1,3 +1,4 @@
+import type { WorktreeCleanupScope, WorktreeCleanupResult } from "./task-repository";
 /**
  * @input  依赖：DesktopBridge 的设置/任务只读/议题详情/本地 Agent 服务配置与健康命令、
  *         HttpTaskRepository（写操作与委派列表）、离线指引 buildOfflineLimitation
@@ -111,6 +112,10 @@ export class DesktopTaskRepository implements TaskRepository {
     input: StartTaskDelegationInput,
   ): Promise<WorkItemDelegation> {
     return (await this.#requireLive()).startTaskDelegation(taskId, input);
+  }
+
+  async cleanupWorktrees(scope: WorktreeCleanupScope): Promise<WorktreeCleanupResult> {
+    return (await this.#requireLive()).cleanupWorktrees(scope);
   }
 
   async cancelTaskDelegation(delegationId: string): Promise<WorkItemDelegation> {

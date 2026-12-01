@@ -66,6 +66,7 @@ export function TaskDelegationSection({
   hasActiveTeam = false,
 }: TaskDelegationSectionProps) {
   const { t } = useI18n();
+  const [useTaskBrief, setUseTaskBrief] = useState(true);
   const [teamMode, setTeamMode] = useState(false);
   // 输入框保存原文，避免清空时出现 NaN；提交与失焦时再收敛到合法范围。
   const [parallelText, setParallelText] = useState<string>(String(MAX_PARALLEL.initial));
@@ -124,9 +125,14 @@ export function TaskDelegationSection({
           busyAction={busyAction}
           onStart={(input) => teamSelected && onStartTeam
             ? onStartTeam({ ...input, maxParallel: clampParallel(parallelText) })
-            : onStart({ ...input, kind: "code" })}
+            : onStart({ ...input, kind: "code", useTaskBrief })}
           onCancel={onCancel}
-          formExtras={onStartTeam ? (
+          formExtras={<>
+            {!teamSelected && <label className="delegation-baseline-option">
+              <input type="checkbox" checked={useTaskBrief} onChange={event => setUseTaskBrief(event.target.checked)} />
+              <span>{t("直接按任务说明开工，完成后独立审核")}</span>
+            </label>}
+            {onStartTeam ? (
             <fieldset className="task-team-mode">
               <label className="task-team-mode-toggle">
                 <input
@@ -155,7 +161,7 @@ export function TaskDelegationSection({
                 </label>
               ) : null}
             </fieldset>
-          ) : undefined}
+          ) : null}</>}
         />
       )}
       <DelegationTimeline delegations={delegations.slice(latestOfKind ? 1 : 0)} adapters={adapters} />

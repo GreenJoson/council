@@ -82,7 +82,7 @@ function invocation(projectPath: string): AgentInvocation {
 // 可信头含派活协议说明；上限随之放宽同样长度，留给公开记录的余量不变，旧记录仍必须被裁掉
 const CONTEXT_BUDGET = 1_100 + DISPATCH_PROTOCOL_PROMPT.length + 1;
 
-test("超大公开历史只裁旧记录，完整保留可信头、排版要求与当前 instruction", async () => {
+test("超大公开历史只保留有出处的旧记录摘录，完整保留可信头、排版要求与当前 instruction", async () => {
   const runtime = new FakeRuntime();
   const adapter = new CodexAgentAdapter(runtime as unknown as CodexRuntime, {
     maxContextChars: CONTEXT_BUDGET,
@@ -108,7 +108,8 @@ test("超大公开历史只裁旧记录，完整保留可信头、排版要求�
   assert.match(call.prompt, /```mermaid/);
   assert.match(call.prompt, /CURRENT_INSTRUCTION：评估方案并给出可验证结论。/);
   assert.match(call.prompt, /较早公开记录已截断/);
-  assert.doesNotMatch(call.prompt, /OLD_UNTRUSTED_/);
+  assert.match(call.prompt, /message_old/);
+  assert.doesNotMatch(call.prompt, /x{1000}/);
   assert.match(call.prompt, /LATEST_PUBLIC_CONTEXT/);
   assert.ok(call.prompt.length <= CONTEXT_BUDGET);
 });
@@ -241,7 +242,7 @@ test("Codex 公开增量只通过统一 RuntimeEvent 发出", async () => {
     events.map((event) => event.type === "text.updated"
       ? `${event.type}:${event.operation}`
       : event.type),
-    ["text.updated:reset", "text.updated:append", "text.updated:replace"],
+    ["context.compacted", "text.updated:reset", "text.updated:append", "text.updated:replace"],
   );
   assert.equal(events[1]?.runtimeBindingId, "binding_codex");
   assert.equal(streamingNotifications, 2);

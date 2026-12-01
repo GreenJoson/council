@@ -10,6 +10,9 @@ import type { RuntimeAuditPage, RuntimeAuditQuery } from "../data/runtime-audit"
 
 const LABELS: Record<string, string> = {
   "delegation.created": "派发与完成条件", "delegation.resumed": "接续保留进度",
+  "runtime.first_progress": "收到首个运行事件", "model.request": "兼容 API 请求",
+  "context.compacted": "议题历史已压缩", "session.compacted": "CLI 会话已压缩",
+  "brief.task": "直接使用任务说明",
   "brief.reused": "沿用实施指令", "session.checkpoint": "已保存会话检查点",
   "brief.started": "开始制定实施指令", "brief.completed": "实施指令", "brief.failed": "实施指令失败",
   "execution.started": "开始执行", "execution.completed": "执行结果", "execution.failed": "执行失败",
@@ -21,6 +24,8 @@ const LABELS: Record<string, string> = {
 };
 
 const FIELD_LABELS: Record<string, string> = {
+  beforeChars: "压缩前字符数", afterChars: "压缩后字符数",
+  firstProgressMs: "首次进展耗时（毫秒）", promptBytes: "阶段指令字节数", bodyBytes: "POST 正文字节数",
   previousPermission: "原执行权限",
   stage: "阶段", turnsUsed: "模型回合", turnLimit: "回合上限", toolCalls: "工具调用数", sessionSaved: "会话已保存",
   recoveryMode: "接续方式", restoredFiles: "接续文件数",

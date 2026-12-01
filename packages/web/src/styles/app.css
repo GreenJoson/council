@@ -770,6 +770,9 @@ button.sync-offline:hover {
   white-space: nowrap;
 }
 
+.task-status-working { color: var(--color-positive); }
+.task-status-failed { color: var(--color-danger); }
+
 .stream-more {
   display: block;
   padding: 6px 10px 10px;

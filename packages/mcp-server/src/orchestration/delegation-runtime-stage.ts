@@ -1,12 +1,14 @@
 /**
- * @input  原生 Runtime、当前阶段、私有委派仓储与可选 mcpServers（仅 Worker 团队 Lead 执行阶段传入）
+ * @input  CLI/兼容 API Runtime、当前阶段、私有委派仓储与可选 mcpServers（仅 Worker 团队 Lead 执行阶段传入）
  * @output 持久进度、会话与准确终止原因
  * @pos    仅只读瞬态失败重试，写入与预算暂停不自动重放
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
+import type { AntigravityRuntime } from "../antigravity-runtime.js";
 import { setTimeout as retryDelay } from "node:timers/promises";
 import type { AgentPermissionProfile } from "../agent-execution-policy.js";
+import type { CompatibleDelegationRuntime } from "./compatible-delegation-runtime.js";
 import type { ClaudeRuntime } from "../claude-runtime.js";
 import type { CodexRuntime } from "../codex-runtime.js";
 import type { AgentDefinition, ProviderProfile } from "../model-router-store.js";
@@ -30,6 +32,8 @@ export interface DelegationRuntimeInput {
   mcpServers?: RuntimeMcpServers;
 }
 interface Dependencies {
+  remote?: CompatibleDelegationRuntime;
+  antigravity?: AntigravityRuntime;
   claude: ClaudeRuntime;
   codex: CodexRuntime;
   store: WorkItemDelegationStore;
@@ -47,6 +51,7 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
   deps.store.update(id, { checkpoint: { ...initial.checkpoint, version: 1,
     progress: { phase: stage, phaseStartedAt: now, lastActivityAt: now } }, now });
   let observed: NativeRuntimeProgress = { toolCalls: 0 };
+  let firstProgressMs: number | undefined;
   let savedSession: string | undefined;
   const onProgress = (progress: NativeRuntimeProgress) => {
     observed = progress;
@@ -56,7 +61,7 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
     const stamp = new Date().toISOString();
     deps.store.update(id, {
       checkpoint: { ...current.checkpoint, version: 1,
-        progress: checkpointProgress(stage, current.checkpoint?.progress, progress, stamp) },
+        progress: { ...checkpointProgress(stage, current.checkpoint?.progress, progress, stamp), firstProgressMs } },
       ...(progress.sessionId ? stage === "execution" ? { executorSessionId: progress.sessionId } : { supervisorSessionId: progress.sessionId } : {}), now: stamp,
     });
     if (progress.sessionId && savedSession !== progress.sessionId) {
@@ -65,16 +70,41 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
     }
   };
   const startedAt = Date.now();
+  const reportRuntimeProgress = (progress: NativeRuntimeProgress) => {
+    if (input.signal.aborted) return;
+    if (firstProgressMs === undefined) {
+      firstProgressMs = Date.now() - startedAt;
+      deps.record(id, "runtime.first_progress", { stage, firstProgressMs });
+    }
+    onProgress(progress);
+  };
   deps.record(id, `${stage}.started`, { agentId: input.agent.id, model: input.agent.model,
     agentRevision: input.agent.configRevision, providerRevision: deps.provider.configRevision,
-    permission: input.permissionProfile, transportAttempt: input.transportAttempt ?? 1 });
+    promptBytes: Buffer.byteLength(input.prompt), permission: input.permissionProfile, transportAttempt: input.transportAttempt ?? 1 });
   try {
     const common = { prompt: input.prompt, cwd: input.cwd, signal: input.signal,
-      permissionProfile: input.permissionProfile, onProgress,
+      permissionProfile: input.permissionProfile, onProgress: reportRuntimeProgress,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.agent.model ? { model: input.agent.model } : {}),
       ...(input.mcpServers ? { mcpServers: input.mcpServers } : {}) };
-    const result = deps.provider.protocol === "claude-cli"
-      ? await deps.claude.generate({ ...common, purpose: stage }) : await deps.codex.generate(common);
+    let result: { content: string; sessionId?: string };
+    switch (deps.provider.protocol) {
+      case "claude-cli":
+        result = await deps.claude.generate({ ...common, purpose: stage,
+          onCompaction: () => deps.record(id, "session.compacted", { stage }),
+        });
+        break;
+      case "codex-cli": result = await deps.codex.generate(common); break;
+      case "acp":
+        if (deps.provider.runtimeDefinitionId !== "antigravity" || !deps.antigravity) throw new Error("当前 ACP Provider 不支持代码委派。");
+        result = await deps.antigravity.generate(input, reportRuntimeProgress);
+        break;
+      case "openai-compatible":
+        if (!deps.remote) throw new Error("Provider 的代码执行运行时未配置。");
+        result = await deps.remote.generate(input, deps.provider, deps.store, reportRuntimeProgress,
+          bodyBytes => deps.record(id, "model.request", { stage, bodyBytes }));
+        break;
+      default: throw new Error("Provider 不支持代码委派。");
+    }
     // 兼容未在初始化事件提供 session 的旧 CLI。
     onProgress({ ...observed, ...(result.sessionId ? { sessionId: result.sessionId } : {}), stopReason: "success" });
     deps.record(id, `${stage}.completed`, { summary: result.content, elapsedMs: Date.now() - startedAt });

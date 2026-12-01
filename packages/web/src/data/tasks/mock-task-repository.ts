@@ -1,3 +1,4 @@
+import type { WorktreeCleanupScope, WorktreeCleanupResult } from "./task-repository";
 /**
  * @input  依赖：mock-tasks 夹具、mock-data Actor 快照、workspace-mapper 行映射、council-brief 校验与浏览器随机 ID
  * @output 导出：MockTaskRepository（内存任务、任务委派与 P4 团队的同构原型实现）
@@ -197,6 +198,10 @@ export class MockTaskRepository implements TaskRepository {
       kind,
       inputAssetIds: [...inputAssetIds],
     });
+  }
+
+  async cleanupWorktrees(_scope: WorktreeCleanupScope): Promise<WorktreeCleanupResult> {
+    return { removed: 0, retained: [] };
   }
 
   async cancelTaskDelegation(delegationId: string): Promise<WorkItemDelegation> {

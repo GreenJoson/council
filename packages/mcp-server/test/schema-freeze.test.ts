@@ -44,6 +44,7 @@ const FROZEN_SCHEMA_DIGESTS: ReadonlyMap<number, string> = new Map([
   [18, "6e5ec98094fd3187858c35b984a38e64aed04ddd149141a1aee44da4f39fb099"],
   [19, "76d92d37dd1bf49fc4104577842d1449ba6269e55fbd36eefaa2df71483ee7e4"],
   [20, "4b6ce95b7a3630539805b6afc4789f8e1d392b65bc5023750c5c7f1f4f809426"],
+  [21, "502bac65d5d8d1eb023b0f6f826c75c7a8d3cde3d8118ee6a65ab6ec50b5d7ef"],
 ]);
 
 test("已发布迁移的 schema 文本被冻结", () => {

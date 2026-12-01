@@ -7,6 +7,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import { RuntimeAuditDetails } from "../../components/RuntimeAuditDetails";
 
 import {
@@ -178,7 +179,7 @@ export function AutoRoundsPanel({
               || binding.status === "closing";
             return (
               <article className={`runtime-binding-row runtime-binding-${binding.status}`} key={binding.id}>
-                <BrandGlyph brand={adapter?.brand} size={16} />
+                <AgentPortrait identity={adapter?.actorId} size={19}><BrandGlyph brand={adapter?.brand} size={16} /></AgentPortrait>
                 <span className="runtime-binding-main">
                   <strong>{adapter?.label ?? binding.agentId}</strong>
                   <small>

@@ -57,6 +57,7 @@ import {
   UnavailableSecretStore,
 } from "../keychain-secret-store.js";
 import { logger } from "../logger.js";
+import { listLocalModels } from "../local-model-discovery.js";
 import { AcpDelegatedRuntime } from "../acp-delegated-runtime.js";
 import {
   createProductionAcpRuntimeRegistry,
@@ -67,7 +68,8 @@ import { OpenAICompatibleModelClient } from "../openai-compatible-model-client.j
 import { createModelRouterProbe } from "../model-router-probes.js";
 import type { ModelRouterConnectionTest } from "../model-router-service.js";
 import type { ProviderModels } from "../model-diagnostics.js";
-import { ReadOnlyAgentLoop } from "../read-only-agent-loop.js";
+import { CompatibleDelegationRuntime } from "./compatible-delegation-runtime.js";
+import { DelegationToolLoop } from "../read-only-agent-loop.js";
 import type { CouncilConfig, CouncilHttpConfig } from "../types.js";
 import { ClaudeAgentAdapter } from "./claude-agent-adapter.js";
 import { CodexAgentAdapter } from "./codex-agent-adapter.js";
@@ -550,8 +552,10 @@ export function createProductionOrchestrationService(
     councilConfig.maxOutputChars,
     httpConfig.orchestrationDefaultAgentTimeoutMs,
   );
-  const remoteAgentLoop = new ReadOnlyAgentLoop(remoteModelClient, councilConfig);
+  const remoteAgentLoop = new DelegationToolLoop(remoteModelClient, councilConfig);
 
+  modelRouter.registerLocalModelLister(provider => listLocalModels(provider, councilConfig,
+    provider.protocol === "acp" ? acpDefinitionForProvider(provider, acpRegistry) : undefined));
   modelRouter.registerModelLister((baseUrl, apiKey) => remoteModelClient.listModels(baseUrl, apiKey));
   modelRouter.registerTester(createModelRouterProbe({ claude: claudeRuntime, codex: codexRuntime, remote: remoteModelClient,
     claudeModel: councilConfig.claudeModel, codexModel: councilConfig.codexModel,
@@ -651,6 +655,7 @@ export function createProductionOrchestrationService(
     modelRouter,
     claudeRuntime,
     codexRuntime,
+    new CompatibleDelegationRuntime(remoteAgentLoop, modelRouter, Math.floor(councilConfig.maxContextChars / 16)),
   );
   const service = new CouncilOrchestrationService(
     httpConfig,

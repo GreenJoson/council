@@ -1,6 +1,6 @@
 /**
  * @input  依赖：当前未完成叶子任务、Agent 权限/职责、批量委派账本与启动回调
- * @output 导出：顶部一键委派入口、共享分支串行进度与新项目安全基线确认
+ * @output 导出：顶部一键委派入口、独立工作树串行进度与新项目安全基线确认
  * @pos    任务列表级 supervisor→executor 执行控制台；只编排剩余任务，不替代逐项审计卡
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -87,8 +87,10 @@ export function BatchWorkItemDelegationPanel({
   const latestBranch = delegations.find(
     (delegation) => delegation.branchName?.startsWith(BATCH_BRANCH_PREFIX),
   )?.branchName;
+  // 旧队列共用分支，新队列把序号附在批次标识之后。
+  const batchKey = (branch?: string) => branch?.replace(/-item-\d+$/u, "");
   const latestBatch = latestBranch
-    ? delegations.filter((delegation) => delegation.branchName === latestBranch)
+    ? delegations.filter((delegation) => batchKey(delegation.branchName) === batchKey(latestBranch))
     : [];
   const approved = latestBatch.filter((delegation) => delegation.status === "approved").length;
   const active = latestBatch.some((delegation) => ACTIVE.has(delegation.status));
@@ -105,7 +107,7 @@ export function BatchWorkItemDelegationPanel({
         <div>
           <span><ListRestart size={14} />{t("串行执行队列")}</span>
           <strong>{t("一键委派全部剩余任务")}</strong>
-          <small>{t("{count} 项叶子任务 · 同一隔离分支 · 逐项执行并交叉审核", { count: displayCount })}</small>
+          <small>{t("{count} 项叶子任务 · 独立工作树 · 逐项执行并交叉审核", { count: displayCount })}</small>
         </div>
         <button
           type="button"
@@ -172,7 +174,7 @@ export function BatchWorkItemDelegationPanel({
           {permission === "danger_full_access" ? (
             <p className="delegation-danger"><AlertTriangle size={12} />{t("将跳过 CLI 权限确认与沙箱。")}</p>
           ) : (
-            <p><ShieldCheck size={12} />{t("所有任务串行写入同一隔离分支；按各项任务说明验收，满足完成条件后计入进度。")}</p>
+            <p><ShieldCheck size={12} />{t("后续任务从前一项交付提交建立自己的工作树；按各项任务说明验收，满足完成条件后计入进度。")}</p>
           )}
           <label>
             <span>{t("完成条件")}</span>

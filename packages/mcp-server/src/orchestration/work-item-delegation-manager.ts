@@ -1,7 +1,7 @@
 /**
- * @input  依赖：Model Router 权限/职责、Claude/Codex headless runtime、CouncilDatabase、Git、委派账本与任务上下文解析
+ * @input  依赖：Model Router 权限/职责、CLI/兼容 API 运行时、CouncilDatabase、Git、委派账本与任务上下文解析
  * @output 导出：关键上下文完整的委派（议题任务与无议题直接任务）、按任务/项目列委派、逐文件审核、追加提交、修正草稿与交接恢复（沿用原 kind 与输入图）、显式权限及优雅关闭
- * @pos    supervisor→executor→review 的隔离 worktree 执行闭环；普通讨论永远不进入本层。
+ * @pos    可选前置实施指令、执行、独立审核的隔离 worktree 闭环；普通讨论永远不进入本层。
  *         审核提示词写明 approved 时 findings 必须为空（解析器会把带 findings 的 approved 改判 changes_requested），非阻断建议与人工验证项进 summary
  *         kind=code 走审核闭环（需要 Git 仓库，非仓库给出初始化指引）；kind=image 不建 worktree、不碰 Git，
  *         在委派根目录下的隔离空目录交给 delegation-image-execution（单段、强制人工验收、不接续），项目可以还不是仓库
@@ -18,6 +18,7 @@
  * 阶段执行、审核材料、Git 交付与交接分属专用模块；跨工作区不复用模型会话
  */
 
+import { AntigravityRuntime } from "../antigravity-runtime.js";
 import {
   DEFAULT_CODEX_IMAGE_MAX_OUTPUTS,
   DEFAULT_CODEX_IMAGE_IDLE_TIMEOUT_MS,
@@ -33,8 +34,10 @@ import { commitDelegationChanges } from "./delegation-git-delivery.js";
 import { createDelegationHandoff, handoffContext } from "./delegation-handoff.js";
 import { EXECUTION_CHECKPOINT_INSTRUCTION } from "./delegation-execution-result.js";
 import { delegationFailureCode, validateRecoveryCheckpoint } from "./delegation-recovery.js";
-import { FORBIDDEN_STAGED_PATH, SECRET_DIFF_PATTERN, snapshotUncommittedWork } from "./delegation-workspace-snapshot.js";
+import { addManagedWorktree, removeMergedWorktree, withoutNodeModules } from "./managed-worktree.js";
+import { snapshotUncommittedWork } from "./delegation-workspace-snapshot.js";
 import { RuntimeAuditStore, redactAuditText } from "./runtime-audit-store.js";
+import type { CompatibleDelegationRuntime } from "./compatible-delegation-runtime.js";
 import { runDelegationRuntimeStage, type DelegationRuntimeInput } from "./delegation-runtime-stage.js";
 import { executeTeamWorker, type TeamWorkerWorkspace } from "./delegation-worker-execution.js";
 import { createInitialBaseline as establishInitialBaseline } from "./delegation-initial-baseline.js";
@@ -106,6 +109,7 @@ interface RuntimeResult {
 }
 
 export interface StartWorkItemDelegationInput {
+  useTaskBrief?: boolean;
   /** 议题入口传入时校验任务归属；直接任务入口省略。 */
   topicId?: string;
   workItemId: string;
@@ -202,8 +206,8 @@ function publicFailure(error: unknown): string {
   const message = error instanceof Error ? redactAuditText(error.message) : "任务执行失败。";
   const controlled = [
     "任务", "Agent", "Provider", "Git", "worktree", "项目", "执行", "审核",
-    "权限", "改动", "提交", "服务", "实施项", "只有", "当前", "找不到",
-    "安全", "批量", "Claude", "Codex", "恢复", "原工作区", "图像", "生图",
+    "API Key", "模型工具循环", "远程模型", "权限", "改动", "提交", "服务", "实施项", "只有", "当前", "找不到",
+    "安全", "批量", "Claude", "Codex", "Antigravity", "恢复", "原工作区", "图像", "生图",
   ];
   return controlled.some((prefix) => message.startsWith(prefix))
     ? compact(message, 500)
@@ -215,6 +219,7 @@ export class WorkItemDelegationManager {
   readonly #store: WorkItemDelegationStore;
   readonly #database: CouncilDatabase;
   readonly #assets: AssetService;
+  readonly #cleaningWorktrees = new Set<string>();
   readonly #controllers = new Map<string, AbortController>();
   readonly #tasks = new Map<string, Promise<void>>();
   /** 只允许回写本次派发/认领所得版本，不覆盖执行期间的人工作答。 */
@@ -226,6 +231,8 @@ export class WorkItemDelegationManager {
     private readonly modelRouter: ModelRouterService,
     private readonly claudeRuntime: ClaudeRuntime,
     private readonly codexRuntime: CodexRuntime,
+    private readonly compatibleRuntime?: CompatibleDelegationRuntime,
+    private readonly antigravityRuntime?: AntigravityRuntime,
   ) {
     this.#audit = new RuntimeAuditStore(config.databasePath, config.sqliteBusyTimeoutMs);
     this.#store = new WorkItemDelegationStore(
@@ -245,6 +252,7 @@ export class WorkItemDelegationManager {
     modelRouter: ModelRouterService,
     claudeRuntime: ClaudeRuntime,
     codexRuntime: CodexRuntime,
+    compatibleRuntime: CompatibleDelegationRuntime,
   ): WorkItemDelegationManager {
     return new WorkItemDelegationManager({
       databasePath: councilConfig.databasePath,
@@ -266,7 +274,7 @@ export class WorkItemDelegationManager {
       ...(councilConfig.codexImageIdleTimeoutMs ? { imageIdleTimeoutMs: councilConfig.codexImageIdleTimeoutMs } : {}),
       ...(councilConfig.codexImageMaxOutputs ? { imageMaxOutputs: councilConfig.codexImageMaxOutputs } : {}),
       ...(councilConfig.assets ? { assets: councilConfig.assets } : {}),
-    }, modelRouter, claudeRuntime, codexRuntime);
+    }, modelRouter, claudeRuntime, codexRuntime, compatibleRuntime, new AntigravityRuntime(councilConfig));
   }
 
   initialize(): void {
@@ -304,6 +312,62 @@ export class WorkItemDelegationManager {
   /** 任务所在项目路径（议题任务取议题绑定路径）；TeamService 计算 Worker 工作区内的相对 cwd 用。 */
   projectPathOf(workItemId: string): string {
     return this.#taskContext(workItemId).projectPath;
+  }
+
+  async cleanupTopicWorktrees(topicId: string) {
+    this.#database.getTopic(topicId);
+    const completedItems = () => {
+      const items = this.#database.listWorkItems({ topicId });
+      if (!items.length || items.some(item => item.status !== "completed")) throw new CouncilConflictError("请先完成议题中的全部任务。");
+      return items;
+    };
+    const result = { removed: 0, retained: [] as { branch: string; reason: string }[] };
+    for (const item of completedItems()) {
+      const outcome = await this.cleanupWorktrees(item.id, item.version, completedItems);
+      result.removed += outcome.removed;
+      for (const entry of outcome.retained) {
+        if (!result.retained.some(other => other.branch === entry.branch)) result.retained.push(entry);
+      }
+    }
+    return result;
+  }
+
+  async cleanupWorktrees(workItemId: string, expectedVersion: number, checkTopic?: () => void) {
+    const task = this.#database.getWorkItem(workItemId);
+    const project = task.topicId ? this.#database.getTopic(task.topicId).projectPath : task.projectPath;
+    if (!project) throw new CouncilConflictError("任务或项目路径已失效。");
+    const assertCompleted = () => {
+      checkTopic?.();
+      const current = this.#database.getWorkItem(workItemId);
+      if (current.status !== "completed" || current.version !== expectedVersion) throw new CouncilConflictError("请先确认任务已完成并刷新任务。");
+    };
+    assertCompleted();
+    const result = { removed: 0, retained: [] as { branch: string; reason: string }[] };
+    const signal = new AbortController().signal;
+    for (const entry of this.#store.cleanupCandidates(workItemId)) {
+      if (this.#cleaningWorktrees.has(entry.dest)) {
+        result.retained.push({ branch: entry.branch, reason: "正在清理…" });
+        continue;
+      }
+      this.#cleaningWorktrees.add(entry.dest);
+      const recheck = () => {
+        assertCompleted();
+        const owners = this.#store.workspaceOwners(entry.dest, entry.branch);
+        if (!owners.length || owners.some(owner => owner.taskStatus !== "completed" || ACTIVE_STATUSES.has(owner.status) || this.#controllers.has(owner.id))) {
+          throw new CouncilConflictError("仍有任务或运行在使用此工作树。");
+        }
+      };
+      try {
+        recheck();
+        await removeMergedWorktree({ managedRoot: this.config.worktreeRoot, project, ...entry,
+          git: async (cwd, args) => (await this.#git(cwd, args, signal)).stdout, recheck });
+        this.#store.clearWorkspace(entry.dest);
+        result.removed++;
+      } catch (error) {
+        result.retained.push({ branch: entry.branch, reason: error instanceof CouncilConflictError ? error.message : "无法确认或移除工作树，请检查 Git 状态和工作树锁。" });
+      } finally { this.#cleaningWorktrees.delete(entry.dest); }
+    }
+    return result;
   }
 
   /** Lead 工作区根目录与当前记录的 HEAD；Lead 尚未建好 worktree 时返回 undefined。 */
@@ -355,7 +419,7 @@ export class WorkItemDelegationManager {
     this.#controllers.set(delegation.id, controller);
     const run = executeTeamWorker(delegation.id, input.workspace,
       { brief, scopePaths: input.scopePaths, label: input.label }, {
-        store: this.#store, executor, executorProtocol: this.#requireNativeProvider(executor).protocol,
+        store: this.#store, executor, executorProtocol: this.#requireDelegationProvider(executor).protocol,
         generate: (stage) => this.#runtimeGenerate(stage),
         git: async (cwd, args, env) => (await this.#git(cwd, args, controller.signal, env)).stdout,
         record: (kind, data) => this.#recordAudit(delegation.id, kind, data),
@@ -414,6 +478,7 @@ export class WorkItemDelegationManager {
         workItemId: input.workItemId,
         kind,
         inputAssetIds,
+        useTaskBrief: kind === "code" && input.useTaskBrief,
         supervisorAgentId: supervisor.id,
         executorAgentId: executor.id,
         permissionProfile: permission,
@@ -486,10 +551,10 @@ export class WorkItemDelegationManager {
     });
     const { supervisor, executor, permission } = this.#resolveAssignment(input);
     const now = new Date().toISOString();
-    const branchName = `codex/council-batch-${randomUUID()}`;
+    const batchKey = `codex/council-batch-${randomUUID()}`;
     let delegations: WorkItemDelegation[];
     try {
-      delegations = this.#store.createMany(selected.map((item) => ({
+      delegations = this.#store.createMany(selected.map((item, index) => ({
         id: `delegation-${randomUUID()}`,
         topicId: input.topicId,
         workItemId: item.id,
@@ -499,7 +564,7 @@ export class WorkItemDelegationManager {
         completionPolicy: input.completionPolicy ?? "human",
         acceptanceCriteria: this.#acceptanceCriteria(input.acceptanceCriteria, item),
         maxAttempts: this.config.maxAttempts,
-        branchName,
+        branchName: `${batchKey}-item-${index + 1}`,
         now,
       })));
     } catch (error) {
@@ -525,9 +590,9 @@ export class WorkItemDelegationManager {
           this.#controllers.delete(delegation.id);
           this.#workItemVersions.delete(delegation.id);
         }
-        this.#tasks.delete(branchName);
+        this.#tasks.delete(batchKey);
       });
-    this.#tasks.set(branchName, task);
+    this.#tasks.set(batchKey, task);
     return delegations;
   }
 
@@ -579,6 +644,8 @@ export class WorkItemDelegationManager {
     } catch { throw new CouncilConflictError("这条实施项已有进行中的 Agent 委派。"); }
     this.#store.update(created.id, { checkpoint: { version: 1,
       ...(previous.checkpoint?.brief ? { brief: previous.checkpoint.brief } : {}),
+      ...(previous.checkpoint?.useTaskBrief ? { useTaskBrief: true } : {}),
+      ...(previous.checkpoint?.recentEdits ? { recentEdits: previous.checkpoint.recentEdits } : {}),
       handoff: createDelegationHandoff(previous),
     }, ...(previous.summary ? { summary: previous.summary } : {}),
       ...(previous.review ? { review: previous.review } : {}), now: new Date().toISOString() });
@@ -588,7 +655,7 @@ export class WorkItemDelegationManager {
     const run = (async () => {
       const branchName = `codex/council-${created.id.slice(-12)}`;
       const root = path.join(this.config.worktreeRoot, created.id);
-      await this.#git(checkpoint.originalRoot, ["worktree", "add", "-b", branchName, root, checkpoint.headCommit], controller.signal);
+      await addManagedWorktree((cwd, args) => this.#git(cwd, args, controller.signal), checkpoint.originalRoot, branchName, root, checkpoint.headCommit);
       this.#store.update(created.id, { baseCommit: checkpoint.baseCommit, ...(previous.headCommit ? { headCommit: checkpoint.headCommit } : {}), branchName, worktreePath: root, now: new Date().toISOString() });
       if (snapshot) {
         // 只写新隔离工作区；保留上一份提交，修正草稿完成验证后才追加交付提交。
@@ -661,13 +728,13 @@ export class WorkItemDelegationManager {
     return agent;
   }
 
-  #requireNativeProvider(agent: AgentDefinition): ProviderProfile {
+  #requireDelegationProvider(agent: AgentDefinition): ProviderProfile {
     const provider = this.modelRouter.getProvider(agent.providerId);
     if (!provider || provider.status !== "active") {
       throw new CouncilValidationError("Agent 对应 Provider 不可用。");
     }
-    if (provider.protocol !== "claude-cli" && provider.protocol !== "codex-cli") {
-      throw new CouncilValidationError("当前只有 Claude CLI 与 Codex CLI 支持代码委派。");
+    if (provider.protocol !== "claude-cli" && provider.protocol !== "codex-cli" && provider.protocol !== "openai-compatible" && provider.runtimeDefinitionId !== "antigravity") {
+      throw new CouncilValidationError("当前 Provider 不支持代码委派。");
     }
     return provider;
   }
@@ -695,8 +762,8 @@ export class WorkItemDelegationManager {
     if (!isExecutionPermission(permission)) {
       throw new CouncilValidationError("执行 Agent 的权限上限是仅讨论，请先在 Model Router 中授权。");
     }
-    this.#requireNativeProvider(supervisor);
-    this.#requireNativeProvider(executor);
+    this.#requireDelegationProvider(supervisor);
+    this.#requireDelegationProvider(executor);
     return { supervisor, executor, permission };
   }
 
@@ -719,7 +786,7 @@ export class WorkItemDelegationManager {
 
   async #runtimeGenerate(input: DelegationRuntimeInput): Promise<RuntimeResult> {
     return runDelegationRuntimeStage(input, { claude: this.claudeRuntime, codex: this.codexRuntime,
-      store: this.#store, provider: this.#requireNativeProvider(input.agent), maxAttempts: this.config.maxAttempts,
+      antigravity: this.antigravityRuntime, remote: this.compatibleRuntime, store: this.#store, provider: this.#requireDelegationProvider(input.agent), maxAttempts: this.config.maxAttempts,
       retryDelayMs: this.config.retryDelayMs, record: (id, kind, data) => this.#recordAudit(id, kind, data),
       failureMessage: publicFailure });
   }
@@ -763,6 +830,7 @@ export class WorkItemDelegationManager {
     createInitialBaseline: boolean,
     signal: AbortSignal,
     allowStandalone = false,
+    previousCommit?: string,
   ): Promise<PreparedWorkspace> {
     const normalized = await realpath(normalizeProjectPath(projectPath) as string);
     // 非 Git 目录给出可操作的指引，而不是笼统的“Git 操作失败”；出图走隔离目录，不经过这里。
@@ -790,17 +858,17 @@ export class WorkItemDelegationManager {
         runGit: (cwd, args) => this.#runGit(cwd, args, signal),
       });
     } else {
-      const status = (await this.#git(root, ["status", "--porcelain=v1"], signal)).stdout.trim();
+      const status = (await this.#git(root, ["status", "--porcelain=v1", "--", ".", withoutNodeModules], signal)).stdout.trim();
       if (status) {
         throw new Error("项目工作区存在未提交改动；请先提交或清理后再委派。");
       }
-      baseCommit = headResult.stdout.trim();
+      baseCommit = previousCommit ?? headResult.stdout.trim();
     }
     const suffix = delegation.id.replace(/^delegation-/u, "").slice(0, 12);
     const branchName = delegation.branchName ?? `codex/council-${suffix}`;
     const worktreePath = path.join(this.config.worktreeRoot, delegation.id);
     await mkdir(this.config.worktreeRoot, { recursive: true, mode: 0o700 });
-    await this.#git(root, ["worktree", "add", "-b", branchName, worktreePath, baseCommit], signal);
+    await addManagedWorktree((cwd, args) => this.#git(cwd, args, signal), root, branchName, worktreePath, baseCommit);
     this.#store.update(delegation.id, {
       baseCommit,
       branchName,
@@ -950,16 +1018,14 @@ export class WorkItemDelegationManager {
     }
     let activeId: string | undefined;
     try {
-      const firstTask = this.#taskContext(first.workItemId);
-      const workspace = await this.#prepareWorktree(
-        first,
-        firstTask.projectPath,
-        createInitialBaseline,
-        signal,
-      );
+      let previousCommit: string | undefined;
       for (const id of ids) {
         activeId = id;
-        workspace.baseCommit = await this.#executeInWorkspace(id, workspace, signal);
+        const delegation = this.#store.get(id);
+        if (!delegation) throw new Error("批量任务委派不存在。");
+        const task = this.#taskContext(delegation.workItemId);
+        const workspace = await this.#prepareWorktree(delegation, task.projectPath, createInitialBaseline, signal, false, previousCommit);
+        previousCommit = await this.#executeInWorkspace(id, workspace, signal);
       }
     } catch (error) {
       const activeIndex = activeId ? ids.indexOf(activeId) : -1;
@@ -1014,35 +1080,40 @@ export class WorkItemDelegationManager {
     const fingerprint = createHash("sha256").update(JSON.stringify({
       criteria: delegation.acceptanceCriteria, context: task.contextFingerprint, project: task.projectPath,
       permission: delegation.permissionProfile,
-      supervisor: [supervisor.id, supervisor.configRevision, this.#requireNativeProvider(supervisor).configRevision],
-      executor: [executor.id, executor.configRevision, this.#requireNativeProvider(executor).configRevision],
+      supervisor: [supervisor.id, supervisor.configRevision, this.#requireDelegationProvider(supervisor).configRevision],
+      executor: [executor.id, executor.configRevision, this.#requireDelegationProvider(executor).configRevision],
     })).digest("hex");
     const privateCheckpoint = this.#store.getPrivate(id)?.checkpoint;
     const continuation = handoffContext(privateCheckpoint?.handoff);
     const savedBrief = privateCheckpoint?.brief;
     const reuseBrief = savedBrief?.fingerprint === fingerprint;
-    const briefResponse: RuntimeResult = reuseBrief ? { content: savedBrief.content } : await this.#runtimeGenerate({
-      delegationId: id, stage: "brief",
-      agent: supervisor,
-      cwd: workspace.cwd,
-      permissionProfile: "read_only",
-      signal,
-      prompt: [
-        "你是本次代码任务的 supervisor。只讨论当前任务及其所属议题，不读取或总结历史议题。",
-        "请给执行 Agent 一份精确、可验证的实施指令：明确范围、必须保留的不变量、测试与验收标准。",
-        "不要修改文件，不要运行写操作。",
-        ...(workspace.restoredWork ? ["当前隔离工作区已接回上次中断的未提交代码。先检查现有实现与缺口，指示执行者接续完成；草稿不代表已通过验证。"] : []),
-        "",
-        `验收标准：${delegation!.acceptanceCriteria}`,
-        task.context,
-        ...inputContext,
-        ...continuation,
-      ].join("\n"),
-    });
-    const currentCheckpoint = this.#store.getPrivate(id)?.checkpoint;
-    this.#store.update(id, { checkpoint: { ...currentCheckpoint, version: 1,
-      brief: { content: briefResponse.content, fingerprint } }, now: new Date().toISOString() });
-    if (reuseBrief) this.#recordAudit(id, "brief.reused", { summary: "任务范围与 Agent 配置未变，沿用已保存的实施指令。" });
+    let briefResponse: RuntimeResult = { content: "" };
+    if (privateCheckpoint?.useTaskBrief) {
+      this.#recordAudit(id, "brief.task", { summary: "直接按当前实施项、约束和验收标准执行。" });
+    } else {
+      briefResponse = reuseBrief ? { content: savedBrief.content } : await this.#runtimeGenerate({
+        delegationId: id, stage: "brief",
+        agent: supervisor,
+        cwd: workspace.cwd,
+        permissionProfile: "read_only",
+        signal,
+        prompt: [
+          "你是本次代码任务的 supervisor。只讨论当前任务及其所属议题，不读取或总结历史议题。",
+          "请给执行 Agent 一份精确、可验证的实施指令：明确范围、必须保留的不变量、测试与验收标准。",
+          "不要修改文件，不要运行写操作。",
+          ...(workspace.restoredWork ? ["当前隔离工作区已接回上次中断的未提交代码。先检查现有实现与缺口，指示执行者接续完成；草稿不代表已通过验证。"] : []),
+          "",
+          `验收标准：${delegation!.acceptanceCriteria}`,
+          task.context,
+          ...inputContext,
+          ...continuation,
+        ].join("\n"),
+      });
+      const currentCheckpoint = this.#store.getPrivate(id)?.checkpoint;
+      this.#store.update(id, { checkpoint: { ...currentCheckpoint, version: 1,
+        brief: { content: briefResponse.content, fingerprint } }, now: new Date().toISOString() });
+      if (reuseBrief) this.#recordAudit(id, "brief.reused", { summary: "任务范围与 Agent 配置未变，沿用已保存的实施指令。" });
+    }
     let supervisorSessionId = briefResponse.sessionId;
     let executorSessionId: string | undefined;
     let review: DelegationReview | undefined;
@@ -1075,10 +1146,13 @@ export class WorkItemDelegationManager {
             checkpoint: { ...this.#store.getPrivate(id)?.checkpoint, version: 1, executionBudget: { ...budget } },
             ...(summary ? { summary } : {}), now: new Date().toISOString(),
           }),
-          snapshot: async () => (await snapshotUncommittedWork({ root: workspace.root, headCommit: syncTeamHead(),
-            allowEmpty: true, maxFileChars: this.config.gitMaxOutputChars,
-            git: async (cwd, args, env) => (await this.#git(cwd, args, signal, env)).stdout,
-          })).tree,
+          snapshot: async () => {
+            const snapshot = async () => (await snapshotUncommittedWork({ root: workspace.root, headCommit: syncTeamHead(),
+              allowEmpty: true, maxFileChars: this.config.gitMaxOutputChars,
+              git: async (cwd, args, env) => (await this.#git(cwd, args, signal, env)).stdout,
+            })).tree;
+            return this.#teamHooks ? this.#teamHooks.withLeadWorkspace(id, snapshot) : snapshot();
+          },
           validate: () => {
             const current = this.#taskContext(executionAssignment.workItemId);
             if (current.item.version !== claimed.version || current.contextFingerprint !== task.contextFingerprint) {
@@ -1105,18 +1179,17 @@ export class WorkItemDelegationManager {
               "不要自行 git commit；Council 会扫描敏感内容后统一提交。",
               ...(team ? team.instructions : ["不要调用 Council，也不要委派其他 Agent。完成后简要说明改动和测试结果。"]),
               EXECUTION_CHECKPOINT_INSTRUCTION,
-              ...(this.#requireNativeProvider(executor).protocol === "claude-cli" && this.config.executionMaxTurns
+              ...(this.#requireDelegationProvider(executor).protocol === "claude-cli" && this.config.executionMaxTurns
                 ? [`本次最多 ${this.config.executionMaxTurns} 个模型回合；预留回合用于验证与阶段交接，不要等 CLI 强制中断。`] : []),
               ...(workspace.restoredWork ? ["当前工作区保留了上次未完成的代码，请基于这些改动继续检查、补齐与测试，不要因为存在草稿就假定任务已完成。旧指令如含旧工作区路径，以当前隔离工作区为准。"] : []),
               "",
-              "Supervisor 指令：",
-              briefResponse.content,
+              ...(briefResponse.content && !sessionId ? ["Supervisor 指令：", briefResponse.content] : []),
               "",
               "当前实施项原文：",
               `验收标准：${executionAssignment.acceptanceCriteria}`,
-              task.context,
+              sessionId ? task.requiredContext : task.context,
               ...inputContext,
-              ...continuation,
+              ...(sessionId ? [] : continuation),
               ...correction,
               segmentContinuation,
             ].join("\n"),
@@ -1146,7 +1219,23 @@ export class WorkItemDelegationManager {
       this.#recordAudit(id, "commit.created", { baseCommit: workspace.baseCommit, headCommit });
       const files = (await this.#git(workspace.root,
         ["diff", "--name-only", "--no-renames", "-z", `${workspace.baseCommit}..${headCommit}`, "--"], signal)).stdout.split("\0").filter(Boolean);
-      const evidence = await collectReviewEvidence(files, this.config.maxContextChars, async file => {
+      const reviewPrefix = [
+        "审核 executor 的提交。对抗性检查正确性、边界条件、权限绕过、数据污染、测试缺口和回滚风险。",
+        "以当前任务和真实提交为准；执行摘要是待核实的自述。仅在当前隔离工作区只读检查本次变更与相关代码、测试，不扩展到其他议题。",
+        "审核材料节选是 Council 的上下文分配，不是实现缺陷。必须自行只读补查；不得要求执行者删除验收内容或压缩报告来迁就内联 diff。无法补查时明确说明阻断原因，不得批准。",
+        `审核提交范围：${workspace.baseCommit}..${headCommit}。需要补查时使用 git diff --no-ext-diff --no-textconv 和相对路径读取文件；不能因内联材料有节选就直接批准。`,
+        "只返回一个 JSON 对象，不要 Markdown：",
+        '{"verdict":"approved|changes_requested|blocked","summary":"结论","findings":["可执行问题"],"inspectedFiles":["已只读补查完整变更的相对路径"]}',
+        "无法读取或补查必要证据时返回 blocked；changes_requested 仅用于已核实的实现问题。",
+        "approved 时 findings 必须为空：findings 里出现任何条目都会按 changes_requested 处理。非阻断建议、顺手可做的小改进，以及只能由人工或在有浏览器、能起服务的环境里验证的项目都不是 findings，逐条写进 summary 留给人工验收；执行环境限制（沙箱不能监听端口、起浏览器）本身不是实现缺陷。",
+        "",
+        `验收标准：${delegation!.acceptanceCriteria}`,
+        `当前任务与约束（不能依赖旧会话是否仍在）：\n${task.requiredContext}`,
+        ...(workspace.standalone ? standaloneWorkspaceInstructions(task.projectPath) : []),
+        `执行摘要：\n${executorSummary}`,
+        "代码 diff：\n",
+      ].join("\n");
+      const evidence = await collectReviewEvidence(files, this.config.maxContextChars - reviewPrefix.length, async file => {
         try {
           return (await this.#git(workspace.root, ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
             "--no-renames", "--unified=3", `${workspace.baseCommit}..${headCommit}`, "--", file], signal)).stdout;
@@ -1171,22 +1260,7 @@ export class WorkItemDelegationManager {
         ...(supervisorSessionId ? { sessionId: supervisorSessionId } : {}),
         permissionProfile: "read_only",
         signal,
-        prompt: [
-          "审核 executor 的提交。对抗性检查正确性、边界条件、权限绕过、数据污染、测试缺口和回滚风险。",
-          "以当前任务和真实提交为准；执行摘要是待核实的自述。仅在当前隔离工作区只读检查本次变更与相关代码、测试，不扩展到其他议题。",
-          "审核材料节选是 Council 的上下文分配，不是实现缺陷。必须自行只读补查；不得要求执行者删除验收内容或压缩报告来迁就内联 diff。无法补查时明确说明阻断原因，不得批准。",
-          `审核提交范围：${workspace.baseCommit}..${headCommit}。需要补查时使用 git diff --no-ext-diff --no-textconv 和相对路径读取文件；不能因内联材料有节选就直接批准。`,
-          "只返回一个 JSON 对象，不要 Markdown：",
-          '{"verdict":"approved|changes_requested|blocked","summary":"结论","findings":["可执行问题"],"inspectedFiles":["已只读补查完整变更的相对路径"]}',
-          "无法读取或补查必要证据时返回 blocked；changes_requested 仅用于已核实的实现问题。",
-          "approved 时 findings 必须为空：findings 里出现任何条目都会按 changes_requested 处理。非阻断建议、顺手可做的小改进，以及只能由人工或在有浏览器、能起服务的环境里验证的项目都不是 findings，逐条写进 summary 留给人工验收；执行环境限制（沙箱不能监听端口、起浏览器）本身不是实现缺陷。",
-          "",
-          `验收标准：${delegation!.acceptanceCriteria}`,
-          `当前任务与约束（不能依赖旧会话是否仍在）：\n${task.context}`,
-          ...(workspace.standalone ? standaloneWorkspaceInstructions(task.projectPath) : []),
-          `执行摘要：\n${executorSummary}`,
-          `代码 diff：\n${evidence.content}`,
-        ].join("\n"),
+        prompt: reviewPrefix + evidence.content,
       });
       supervisorSessionId = reviewResponse.sessionId ?? supervisorSessionId;
       if (signal.aborted) throw Object.assign(new Error("任务执行已取消。"), { name: "AbortError" });

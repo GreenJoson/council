@@ -75,7 +75,7 @@ class DeleteFalseSecretStore extends MemorySecretStore {
   }
 }
 
-test("Agent 写入权限必须绑定执行职责且只开放给 Claude/Codex CLI", async () => {
+test("Agent 写入权限必须绑定执行职责，ACP 保持只读", async () => {
   const fixture = await createFixture();
   try {
     const snapshot = await fixture.service.snapshot();
@@ -124,7 +124,7 @@ test("Agent 写入权限必须绑定执行职责且只开放给 Claude/Codex CLI
         permissionProfile: "workspace_write",
         executionRole: "executor",
       }),
-      /只有 Claude CLI 与 Codex CLI/u,
+      /当前 Provider 不支持此执行权限/u,
     );
   } finally {
     fixture.cleanup();
@@ -249,6 +249,7 @@ test("ACP Provider 目录按 Agent 品牌声明通用 RuntimeDefinition", async 
       [
         ["claude-agent-acp", "claude-agent", "brand-claude"],
         ["codex-acp", "codex-agent", "brand-openai"],
+        ["antigravity", "antigravity", "brand-gemini"],
         ["gemini-cli-acp", "gemini-cli", "brand-gemini"],
         ["grok-build-acp", "grok-build", "brand-grok"],
         ["kimi-code", "kimi-code", "brand-kimi"],

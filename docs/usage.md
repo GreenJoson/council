@@ -79,6 +79,9 @@ npm run build:desktop
 想让几个 Agent 同题比较时，在一条消息开头连写多个召唤，例如 `@claude @codex 各出一版短视频玩法方案`（中间也可以用「、」「，」「和」连接）。Council 给每位 Agent 各起一轮、问同一个问题，并按同题盲答隔离上下文：后答的 Agent 看不到先答者这次的回答，各自独立给方案。Agent 仍是依次执行，不是并发。回答会挪到这条召唤消息下面并排成一组（窄屏叠成单列），还没答的位置显示排队或作答中。全部答完后组底部出现「让他们互评」：点一下会以你的名义发一条召唤消息，每位 Agent 拿到点名对方回答的评审指令，要说出对方最强的一点、最大的问题、愿意吸收的部分，以及哪版更好；互评同样互不可见、并排成组。通过 HTTP 创建 Run 时，给每一轮加 `"blind": true` 可得到同样的上下文隔离。
 
 `@codex` 调用的是本机 Codex CLI，不是当前 Codex App 里的私有任务；`@claude` 同理调用 Claude Code CLI。两者只接收当前议题的公开上下文和项目目录，并按“议题 + Agent”复用逻辑 session：首次调用发送完整公开上下文，后续调用通过 `codex exec resume` 或 `claude -p --resume` 恢复，同时只补充上次成功回复后的公开增量。Claude/Codex 每轮仍启动一个可取消的独立 OS 进程。
+- 在议题中召唤 Agent 时，运行按消息 ID 读取本地已发布的原文。同一条长消息可以交给多位 Agent；每个运行的创建请求只传引用。超过 8,000 字符的本轮指令会折叠连续重复的文本行，保留行数、代码围栏和统一 diff。
+- 讨论历史最多占 `COUNCIL_MAX_CONTEXT_CHARS` 的四分之一。短历史直接传原文。超过预算时保留近期发言，并从较早的用户约束、简报、综合结论中摘录内容和消息 ID。完整讨论保存在本地。原生会话接续只读取成功消费游标之后的增量；Claude 与 Codex 继续各自管理 CLI 内部的上下文窗口。
+- 展开运行记录可查看「议题历史已压缩」及压缩前后的字符数。Claude CLI 上报压缩边界时，会另记「CLI 会话已压缩」。
 
 Kimi 有两个不同入口，不能混为一谈：
 
@@ -103,7 +106,7 @@ Claude  → claude-agent-acp
 只靠桌面应用就能走完一条「一句话目标 → 简报 → 出图 → 复盘 → 选定 → 原型」的流水线，不需要先配 MCP：
 
 1. 首次启动按上面的提示选好日志库和当前项目，进入会话列表。
-2. 点图标栏底部的「模型与 Provider 设置」：Claude 一侧启用并填写 Agent 模型（留空不算可用）；Codex 一侧启用后点「测试」确认 CLI 已登录。生图探针随可用性检查自动运行，本机已用 ChatGPT 登录并开启生图才会通过；是否通过在第 3 步的「出图 Agent」下拉里能看出来，只有通过探针的 Codex 会出现在列表里。
+2. 点图标栏底部的「模型与 Provider 设置」：Claude 一侧启用并选择 Agent 模型（留空不算可用）；Codex 一侧启用后点「测试」确认 CLI 已登录。生图探针随可用性检查自动运行，本机已用 ChatGPT 登录并开启生图才会通过；是否通过在第 3 步的「出图 Agent」下拉里能看出来，只有通过探针的 Codex 会出现在列表里。
 3. 在任意议题的编辑器里切到「起流水线」并输入一句话目标，或从会话列表筛选「流水线」后点「新建流水线」。模板选「应用视觉稿」，可附约束与最多 8 张参考图；Agent 留空会按第 2 步的结果自动选择。
 4. 打开新建的流水线，阶段轨道停在「简报」：看一遍 Claude 起草的简报，需要就直接改，然后点「确认简报」。
 5. 「出图」与「复盘」自动进行：Codex 出图、Claude 看图给意见，修订会自动重跑出图，轮数受 `COUNCIL_PIPELINE_MAX_REVISIONS` 限制。中途不需要操作，底部状态条的活动 Agent 计数会随之变化。
@@ -147,7 +150,7 @@ cycle；服务重启后仍从冻结快照恢复。开局可选三种审查范围
 
 兼容 API ToolLoop 不再让同一轮中的每个工具分别占满输出上限：一轮请求的全部工具共享
 结果预算。模型已经读过的旧工具结果在需要腾出空间时会变成带工具参数、原文长度、SHA-256
-和首尾摘录的证据凭据，原始结果在本轮执行内仍保留。若新结果仍使上下文接近硬上限，
+和首尾摘录的证据凭据，执行阶段在模型消费读取结果后折叠较长的旧证据，收回原文占用。若新结果仍使上下文接近硬上限，
 Council 会停止继续提供工具并要求 Agent 直接收尾，并在回复末尾追加状态机优先读取的
 `blocking` 覆盖保护；Agent 必须列出待重读的 commit、文件或行范围，不能据此放行。只有议题与可信本轮指令本身已经大到
 连必要收尾指令都放不下时，运行才会以 `tool_context_limit` 失败关闭。
@@ -166,20 +169,29 @@ Council 会停止继续提供工具并要求 Agent 直接收尾，并在回复�
   Kimi、DeepSeek 或其他 Provider 可创建多个 Agent，每个 Agent 都拥有独立 Actor，
   不会统一显示成 `Other`。
 
-从 catalog 按需添加 Provider 后，再在该连接下创建 Agent。模型 ID 自由输入，不把会频繁
-变化的型号写死在 Council 版本里。保存后，后续调用和失败运行的显式恢复会读取新路由；
+从 catalog 按需添加 Provider 后，再在该连接下创建 Agent。从自动加载的下拉框选择模型；连接未提供列表时显示可用的目录候选和已保存值。保存后，后续调用和失败运行的显式恢复会读取新路由；
 已经在执行中的调用不会被中途切换。在 Claude Code 里执行 `/model` 只会修改 Claude
 自身的新会话默认值，不会覆盖 Council Agent 保存的模型。
 
-远程 Provider 使用 OpenAI Chat Completions 兼容协议。API Key 保存于 macOS Keychain，不进入 Council SQLite、源码或设置 API 响应；界面只显示“是否已保存”。远程 Provider 先收到议题标题、问题、约束、本轮指令和已公开消息；需要代码证据时，模型只能调用 Council 提供的只读文件、目录和文本搜索工具。工具主机以真实路径限制当前项目，拒绝符号链接逃逸、敏感配置、Shell 和一切写操作。需要核对完整 Git diff、运行测试或修改代码的轮次仍应交给本机 Claude/Codex 或 Kimi Code ACP。
+代码任务在委派时创建工作树，不同议题可并行执行；同批串行任务从前一项提交建立各自的分支与工作树，团队 Worker 也各自独立。检出排除各层 `node_modules`；任务中运行安装命令仍会产生本地依赖。在任务页标记完成后，将交付提交合入项目当前分支，再点「清理已合并工作树」并确认。议题的全部任务完成后，可在实施任务页一次清理。旧版本的共享工作树须等全部关联任务完成。清理保留分支和历史；有未合并提交、未提交文件、依赖以外的本地忽略文件或工作树锁时会显示保留原因。独立原型目录和图像目录不属于 Git 关联工作树。
+
+议题侧栏复用项目活动快照。正在执行和排队的议题置顶，同组按派发时间；随后显示待处理、人工进行中和普通议题，同组按最近更新。全部任务完成或已关闭的议题下移。切换议题、接收流式输出不会改变任务的派发时间。排序参考 [Orca 的工作区活动排序](https://github.com/stablyai/orca/blob/aa7691f73aa8a758b11a862f4bfc41e8213ff783/src/shared/sidebar-list/sorting/smart-sort.ts) 和 [T3 Code 的工作与完成分组](https://github.com/pingdotgg/t3code/blob/8eac85d87ce9d5a4c23d7ac1f02808ecf89bd110/apps/web/src/components/Sidebar.tsx)。
+
+远程 Provider 使用 OpenAI Chat Completions 兼容协议。API Key 保存于 macOS Keychain，不进入 Council SQLite、源码或设置 API 响应；界面只显示“是否已保存”。远程 Provider 先收到议题标题、问题、约束、本轮指令和已公开消息；需要代码证据时，模型只能调用 Council 提供的只读文件、目录和文本搜索工具。工具主机以真实路径限制当前项目，拒绝符号链接逃逸、敏感配置、Shell 和一切写操作。在任务页显式委派时，支持工具调用的兼容 API 可承担只读审核，也可用「工作区执行」权限改动文本文件。需要在执行阶段运行项目命令时，可选本机 Claude、Codex 或 Antigravity。
 
 Model Router 的配置写入由桌面应用内置 sidecar 独占。同一个日志库不能同时启动第二个配置写进程；Codex/Claude 的 stdio MCP 只能读取议题、发布公开结论和 proposed 决策，不能新增、修改或删除 Provider/Agent，也不能访问 Keychain。当前 HTTP 控制面只监听 loopback，并按本机单用户场景设计，没有实例令牌；不要端口转发或暴露给其他用户。未来若支持外部客户端，必须先增加每实例随机令牌和权限校验。
 
 完成设置后，编辑器的 `@` 补全和右侧 Agent 调用都会即时读取新的
 `mentionAlias`，无需重启服务。catalog 内置 Claude、Codex、OpenAI、Kimi API、DeepSeek、
-Grok、自定义兼容模板，以及 Kimi Code、Gemini CLI、Grok Build、Codex、Claude 的 ACP
+Grok、自定义兼容模板，以及 Google Antigravity、Kimi Code、Gemini CLI、Grok Build、Codex、Claude 的 ACP
 模板；模板未添加时不占路由列表空间。系统 Provider 不可删除，已知模板的供应商名称和品牌不可修改。删除远程 Provider 会同步清除其受管 Keychain 凭据；Provider/Agent 使用软删除，
 活动 Run 正在引用时会失败关闭。
+
+在 Agent 设置中点选内置头像，再点「保存 Agent」。选「默认头像」可恢复原来的显示。头像随 Agent 保存在本机日志库，议题发言、@ 候选和任务委派使用同一张头像。
+
+### 通过 Google Antigravity 使用 Gemini
+
+先在本机官方 `agy` 完成登录。在「模型与 Provider 设置」添加「Google Antigravity」，在该连接下新建 Agent，选择账号返回的模型，保存召唤别名。议题讨论使用官方 ACP 的计划模式。派发代码任务时选「工作区执行」，由官方无头 CLI 在任务工作树中编辑。登录和额度由官方 CLI 管理，Council 无需取得 Google 订阅令牌。Google 对第三方界面和子代理的许可范围见[官方 FAQ](https://antigravity.google/docs/faq)。协议与权限行为见 [ACP 指南](https://antigravity.google/docs/cli/acp/)、[无头模式](https://antigravity.google/docs/cli/headless/)和[权限说明](https://antigravity.google/docs/permissions/)。
 
 ## 模式一：两个桌面手动接力
 

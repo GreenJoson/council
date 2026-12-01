@@ -7,6 +7,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import { AlertTriangle, GitBranch } from "lucide-react";
 import { delegationStatusLabel, isDelegationPaused } from "../../components/DelegationExecutionProgress";
 import { RuntimeAuditDetails } from "../../components/RuntimeAuditDetails";
@@ -40,7 +41,7 @@ export function DelegationTimeline({ delegations, adapters }: DelegationTimeline
                 </time>
               </header>
               <small>
-                {labelOf(entry.executorAgentId)}{entry.kind === "image" ? null : <> → {labelOf(entry.supervisorAgentId)}</>}
+                <AgentPortrait identity={entry.executorAgentId} size={16} />{labelOf(entry.executorAgentId)}{entry.kind === "image" ? null : <> → <AgentPortrait identity={entry.supervisorAgentId} size={16} />{labelOf(entry.supervisorAgentId)}</>}
                 {entry.attempt > 0 ? ` · ${t("审核轮次：{used}/{limit}", { used: entry.attempt, limit: entry.maxAttempts })}` : ""}
               </small>
               {entry.headCommit || entry.branchName ? (

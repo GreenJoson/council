@@ -42,7 +42,8 @@ import type {
   UpdateProviderInput,
 } from "../model-router-service.js";
 import type { AgentDefinition, ModelRouterStore } from "../model-router-store.js";
-import { MAX_MESSAGE_CHARS } from "../constants.js";
+import { foldRepeatedLines } from "../discussion-context.js";
+import { MAX_INSTRUCTION_CHARS, MAX_MESSAGE_CHARS } from "../constants.js";
 import { CouncilNotFoundError, CouncilValidationError } from "../errors.js";
 import { logger } from "../logger.js";
 import type { ProviderModels } from "../model-diagnostics.js";
@@ -358,7 +359,7 @@ export class CouncilProductService {
       });
       const baseInstruction = round.requestMessageId
         ? withTrustedGitCommitTargets(
-            round.instruction,
+            round.instruction.length > MAX_INSTRUCTION_CHARS ? foldRepeatedLines(round.instruction) : round.instruction,
             this.#store.readTopicProposalSeed(topicId)?.commitTargets ?? [],
           )
         : round.instruction;
@@ -734,11 +735,17 @@ export class CouncilProductService {
       throw new OrchestrationConfigError("模型路由服务未启用。");
     }
     return await this.#withConfigurationLock(async () => {
+      const previousRevision = this.#modelRouter?.getAgent(id)?.configRevision;
       const agent = this.#modelRouter?.updateAgent(id, input);
       if (!agent) {
         throw new OrchestrationConfigError("模型路由服务未启用。");
       }
-      await this.#settingsChanged();
+      if (agent.configRevision === previousRevision) {
+        // 头像不改变运行配置。沿用已有绑定，只刷新公开展示信息。
+        await this.#registry.syncDynamicAgents();
+      } else {
+        await this.#settingsChanged();
+      }
       return agent;
     });
   }

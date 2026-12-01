@@ -156,6 +156,7 @@ export interface CreateWorkItemDelegationInput {
   inputAssetIds?: readonly string[];
   /** v20：Worker 团队子委派；不受单活跃委派索引约束，也不出现在普通委派列表里。 */
   teamWorker?: boolean;
+  useTaskBrief?: boolean;
   now: string;
 }
 
@@ -189,9 +190,9 @@ export class WorkItemDelegationStore {
         id, topic_id, work_item_id, supervisor_agent_id, executor_agent_id,
         permission_profile, status, attempt, max_attempts, branch_name,
         created_at, updated_at, completion_policy, acceptance_criteria, resumed_from_id,
-        kind, input_asset_ids_json, team_worker
+        kind, input_asset_ids_json, team_worker, execution_state_json
         -- output_manifest_json 走 v18 列默认值 NULL。
-      ) VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       input.id,
       input.topicId ?? null,
@@ -209,6 +210,7 @@ export class WorkItemDelegationStore {
       input.kind ?? "code",
       JSON.stringify(input.inputAssetIds ?? []),
       input.teamWorker ? 1 : 0,
+      input.useTaskBrief ? JSON.stringify({ version: 1, useTaskBrief: true }) : null,
     );
   }
 
@@ -261,6 +263,24 @@ export class WorkItemDelegationStore {
       WHERE work_item_id = ? AND team_worker = 0
       ORDER BY created_at DESC, rowid DESC
     `).all(workItemId) as unknown as DelegationRow[]).map(publicDelegation);
+  }
+
+  cleanupCandidates(taskId: string): { dest: string; branch: string }[] {
+    return this.#database.prepare(`
+      SELECT DISTINCT worktree_path AS dest, branch_name AS branch FROM work_item_delegations
+      WHERE work_item_id = ? AND worktree_path IS NOT NULL AND branch_name IS NOT NULL
+    `).all(taskId) as unknown as { dest: string; branch: string }[];
+  }
+
+  workspaceOwners(dest: string, branch: string): { id: string; taskStatus: string; status: WorkItemDelegationStatus }[] {
+    return this.#database.prepare(`
+      SELECT d.id, w.status AS taskStatus, d.status FROM work_item_delegations d JOIN work_items w ON w.id = d.work_item_id
+      WHERE d.worktree_path = ? OR (d.branch_name = ? AND d.worktree_path IS NULL)
+    `).all(dest, branch) as unknown as { id: string; taskStatus: string; status: WorkItemDelegationStatus }[];
+  }
+
+  clearWorkspace(dest: string): void {
+    this.#database.prepare("UPDATE work_item_delegations SET worktree_path = NULL WHERE worktree_path = ?").run(dest);
   }
 
   /** 项目视图：委派本身不存项目路径，经 work_items.project_path 归属（议题项创建时已拷贝）。 */

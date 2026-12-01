@@ -37,6 +37,7 @@ import type {
   RoundCommitResult,
   RunLease,
   RuntimeBinding,
+  RuntimeBindingCursor,
   RuntimeBindingInvocationContext,
   RuntimeBindingLease,
   TransitionRuntimeBindingInput,
@@ -778,7 +779,7 @@ export class SQLiteCouncilStore implements CouncilStore {
     });
   }
 
-  async getTopicContext(topicId: string): Promise<CouncilTopicContext> {
+  async getTopicContext(topicId: string, after?: RuntimeBindingCursor): Promise<CouncilTopicContext> {
     const normalizedTopicId = nonEmptyString(topicId, "topicId");
     const topic = this.#database
       .prepare(`
@@ -802,11 +803,11 @@ export class SQLiteCouncilStore implements CouncilStore {
       .prepare(`
         SELECT id, topic_id, author_actor_id, kind, content, created_at
         FROM messages
-        WHERE topic_id = ?
+        WHERE topic_id = ? ${after ? "AND (created_at, id) > (?, ?)" : ""}
         ORDER BY created_at DESC, id DESC
         LIMIT ?
       `)
-      .all(normalizedTopicId, this.#contextMessageLimit) as unknown as RuntimeMessageRow[];
+      .all(normalizedTopicId, ...(after ? [after.createdAt, after.messageId] : []), this.#contextMessageLimit) as unknown as RuntimeMessageRow[];
     rows.reverse();
     const messages = decodeCouncilMessageRows(rows, normalizedTopicId);
     return {
@@ -847,7 +848,7 @@ export class SQLiteCouncilStore implements CouncilStore {
       database: this.#database,
       runtimeBindings: this.#runtimeBindings,
       contextMessageLimit: this.#contextMessageLimit,
-      getTopicContext: async (topicId) => await this.getTopicContext(topicId),
+      getTopicContext: (topicId, after) => this.getTopicContext(topicId, after),
     }, bindingId, requestMessageId, blind);
   }
 

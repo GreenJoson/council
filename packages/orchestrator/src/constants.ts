@@ -43,6 +43,8 @@ export const MAX_AGENT_ID_CHARS = 100;
 export const MAX_APPROVAL_ID_CHARS = 200;
 export const MAX_LEASE_OWNER_CHARS = 200;
 export const MAX_MESSAGE_CHARS = 30_000;
+/** 单条旧发言进入跨轮议题记忆的最大摘录字符数。 */
+export const DISCUSSION_MEMORY_EXCERPT_CHARS = 480;
 export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 /** 仅用于读取旧 V1 快照；新运行必须由调用方显式配置。 */
 export const LEGACY_AGENT_CLEANUP_TIMEOUT_MS = 5_000;

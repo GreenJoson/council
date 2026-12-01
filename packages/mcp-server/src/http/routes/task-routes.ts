@@ -11,6 +11,7 @@ import type { Express } from "express";
 import { TaskService, type TaskDelegationPort } from "../../tasks/task-service.js";
 import { HttpError, sendSuccess } from "../responses.js";
 import {
+  cleanupTaskWorktreesBodySchema,
   createTaskBodySchema,
   listTasksQuerySchema,
   startTaskDelegationBodySchema,
@@ -78,6 +79,14 @@ export function registerTaskRoutes(app: Express, context: HttpRouteContext): voi
     sendSuccess(response, task, "任务已更新。");
   });
 
+  app.post("/api/v1/tasks/:taskId/actions/cleanup-worktrees", async (request, response) => {
+    const { taskId } = parse(taskParamsSchema, request.params);
+    const { expectedVersion } = parse(cleanupTaskWorktreesBodySchema, request.body);
+    const manager = orchestration?.delegationManager;
+    if (!manager) throw new HttpError(503, "任务委派服务未启用。");
+    sendSuccess(response, await manager.cleanupWorktrees(taskId, expectedVersion));
+  });
+
   app.get("/api/v1/tasks/:taskId/delegations", async (request, response) => {
     requireDelegation();
     const { taskId } = parse(taskParamsSchema, request.params);
@@ -90,6 +99,7 @@ export function registerTaskRoutes(app: Express, context: HttpRouteContext): voi
     const input = parse(startTaskDelegationBodySchema, request.body);
     const delegation = await tasks.delegate(taskId, {
       expectedVersion: input.expectedVersion,
+      ...(input.useTaskBrief ? { useTaskBrief: true } : {}),
       ...(input.supervisorAgentId ? { supervisorAgentId: input.supervisorAgentId } : {}),
       executorAgentId: input.executorAgentId,
       requestedPermission: input.requestedPermission,

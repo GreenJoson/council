@@ -26,6 +26,8 @@ export function DelegationExecutionProgress({ delegation }: { delegation: Pick<W
     {progress.turnsUsed !== undefined && progress.turnLimit !== undefined
       ? <span>{t("模型回合：{used}/{limit}", { used: progress.turnsUsed, limit: progress.turnLimit })}</span>
       : progress.turnLimit !== undefined ? <span>{t("本阶段最多 {limit} 个模型回合", { limit: progress.turnLimit })}</span> : null}
+    {progress.firstProgressMs !== undefined
+      ? <span>{t("首个运行事件：{ms} 毫秒", { ms: progress.firstProgressMs })}</span> : null}
     {progress.toolCalls !== undefined ? <span>{t("已观察到 {count} 次工具调用", { count: progress.toolCalls })}</span> : null}
     {progress.lastTool ? <span>{t("最近工具：{tool}", { tool: progress.lastTool })}</span> : null}
     {!Number.isNaN(timestamp.getTime()) ? <span>{t("最近活动：{time}", { time: timestamp.toLocaleTimeString(locale) })}</span> : null}

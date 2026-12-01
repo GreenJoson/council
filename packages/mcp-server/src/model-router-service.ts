@@ -90,6 +90,7 @@ export interface UpdateProviderInput {
 }
 
 export interface CreateAgentInput {
+  avatarId?: string | null;
   providerId: string;
   slug: string;
   displayName: string;
@@ -101,6 +102,7 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentDefinitionInput {
+  avatarId?: string | null;
   displayName: string;
   model: string;
   mentionAlias: string;
@@ -149,7 +151,7 @@ function normalizeMention(value: string): string {
 function validateExecutionPolicy(
   permissionProfile: AgentPermissionProfile,
   executionRole: AgentExecutionRole,
-  providerProtocol?: ProviderProtocol,
+  provider: ProviderProfile,
 ): void {
   if (!AGENT_PERMISSION_PROFILES.includes(permissionProfile)) {
     invalid("Agent 执行权限无效。");
@@ -162,10 +164,11 @@ function validateExecutionPolicy(
   }
   if (
     permissionProfile !== "read_only"
-    && providerProtocol !== "claude-cli"
-    && providerProtocol !== "codex-cli"
+    && provider.protocol !== "claude-cli"
+    && provider.protocol !== "codex-cli"
+    && !((provider.protocol === "openai-compatible" || provider.runtimeDefinitionId === "antigravity") && permissionProfile === "workspace_write")
   ) {
-    invalid("当前只有 Claude CLI 与 Codex CLI Agent 支持工作区执行。");
+    invalid("当前 Provider 不支持此执行权限。");
   }
 }
 
@@ -276,6 +279,7 @@ function lockedSystemAgentIdentity(
 
 export class ModelRouterService {
   #tester: ModelRouterConnectionTester | undefined;
+  #localLister?: (provider: ProviderProfile) => Promise<string[]>;
   #modelLister?: (baseUrl: string, apiKey: string) => Promise<string[]>;
 
   constructor(
@@ -289,17 +293,23 @@ export class ModelRouterService {
 
   registerModelLister(lister: (baseUrl: string, apiKey: string) => Promise<string[]>): void { this.#modelLister = lister; }
 
+  registerLocalModelLister(lister: (provider: ProviderProfile) => Promise<string[]>): void { this.#localLister = lister; }
+
   async listModels(id: string): Promise<ProviderModels> {
     const provider = this.store.getProvider(id);
     if (!provider || provider.status !== "active") invalid("请先保存并启用 Provider。");
     const checkedAt = new Date().toISOString();
     const fallback = catalogTemplateForProvider(provider)?.modelCandidates ?? [];
-    if (provider.protocol !== "openai-compatible") return { status: "unsupported", source: "catalog", models: [...fallback], checkedAt,
-      message: "当前 CLI/ACP 连接不提供统一模型列表，请填写供应商公布的模型 ID 并测试。" };
-    const key = provider.credentialRef ? await this.secrets.get(provider.credentialRef) : undefined;
-    if (!provider.baseUrl || !key || !this.#modelLister) invalid("请先保存 Provider 地址和 API Key。");
     try {
-      const models = await this.#modelLister(provider.baseUrl, key);
+      let models: string[];
+      if (provider.protocol === "openai-compatible") {
+        const key = provider.credentialRef ? await this.secrets.get(provider.credentialRef) : undefined;
+        if (!provider.baseUrl || !key || !this.#modelLister) invalid("请先保存 Provider 地址和 API Key。");
+        models = await this.#modelLister(provider.baseUrl, key);
+      } else {
+        if (!this.#localLister) throw Object.assign(new Error(), { diagnosticCode: "models_unsupported" });
+        models = await this.#localLister(provider);
+      }
       if (this.store.getProvider(id)?.configRevision !== provider.configRevision) conflict("Provider 配置已变化，请重新获取模型列表。");
       return { status: "available", source: "provider", models, checkedAt, message: "模型列表来自当前 Provider；列出不代表账号已获调用权限，请保存后测试。" };
     } catch (error) {
@@ -611,7 +621,7 @@ export class ModelRouterService {
     const model = normalizeModel(input.model, provider.protocol, input.enabled);
     const permissionProfile = input.permissionProfile ?? "read_only";
     const executionRole = input.executionRole ?? "advisor";
-    validateExecutionPolicy(permissionProfile, executionRole, provider.protocol);
+    validateExecutionPolicy(permissionProfile, executionRole, provider);
     const id = `agent-${randomUUID()}`;
     const actorId = `actor-${randomUUID()}`;
     try {
@@ -619,6 +629,7 @@ export class ModelRouterService {
         id,
         actorId,
         actorSlug: actorId,
+        avatarId: input.avatarId,
         providerId: provider.id,
         slug,
         displayName,
@@ -650,6 +661,13 @@ export class ModelRouterService {
     ) {
       invalid("Claude/Codex 系统 Agent 的名称与 @alias 不能修改。");
     }
+    // 仅换头像时保留模型配置修订和会话，也允许正在运行或暂时停用的 Agent 更换头像。
+    if (input.avatarId !== undefined && input.displayName === current.displayName
+      && input.model === current.model && input.mentionAlias === current.mentionAlias && input.enabled === current.enabled
+      && (input.permissionProfile ?? current.permissionProfile) === current.permissionProfile
+      && (input.executionRole ?? current.executionRole) === current.executionRole) {
+      return this.store.updateAgentAvatar(id, input.avatarId, new Date().toISOString());
+    }
     if (this.store.hasActiveRunForAgent(id)) {
       conflict("Agent 正被活动 Run 使用，不能重绑、停用或修改模型。");
     }
@@ -662,10 +680,11 @@ export class ModelRouterService {
     }
     const permissionProfile = input.permissionProfile ?? current.permissionProfile;
     const executionRole = input.executionRole ?? current.executionRole;
-    validateExecutionPolicy(permissionProfile, executionRole, provider.protocol);
+    validateExecutionPolicy(permissionProfile, executionRole, provider);
     try {
       return this.store.updateAgent({
         id,
+        avatarId: input.avatarId === undefined ? current.avatarId ?? null : input.avatarId,
         displayName: normalizeName(input.displayName, "Agent 名称"),
         shortName: safeShortName(input.displayName),
         model: normalizeModel(input.model, provider.protocol, input.enabled),

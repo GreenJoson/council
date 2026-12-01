@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.10.6**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.11.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -138,7 +138,7 @@ flowchart TB
   Node --> Runtime[Runtime adapters and permission policy]
   Runtime --> CLI[Claude and Codex CLI]
   Runtime --> ACP[Registered ACP agents]
-  Runtime --> API[Compatible model APIs and read-only tools]
+  Runtime --> API[Compatible model APIs and scoped tools]
   Node --> Worktree[Git worktrees and commit checkpoints]
 ```
 
@@ -155,7 +155,7 @@ flowchart TB
 
 **Agent, Provider, Runtime.** An Agent is a named participant with its own identity and model configuration. A Provider describes the connection and credential reference. A Runtime implements execution and advertises capabilities. A catalog entry does not imply that its CLI is installed or its capabilities are authorized.
 
-**Discussion and implementation.** Discussion tools are constrained by a read-only policy. Explicit implementation delegation currently uses supported native Claude/Codex CLI executors with the selected permission profile. ACP and compatible API tool loops remain within their declared read-only capabilities. A Git worktree separates changes; it is not an operating-system security boundary.
+**Discussion and implementation.** Discussion tools are constrained by a read-only policy. Explicit code delegations support Claude/Codex CLI and tool-capable Chat Completions providers. API executors with workspace-write permission can create and edit text files in the task worktree. CLI executors can also run project commands. Review and ACP sessions use read-only tools. A Git worktree separates changes; it is not an operating-system security boundary.
 
 **Permissions and sign-in.** Agent settings define a permission ceiling; each delegation retains its own execution permission. Continuation keeps the original permission by default and offers an explicit override within the current ceiling. The task card shows the actual permission, and history is preserved. Claude OAuth expiry is reported as an authentication failure; complete `claude auth login` before continuing. Full control does not restore an expired login.
 
@@ -165,7 +165,9 @@ flowchart TB
 
 ## Model discovery and diagnostics
 
-In **Provider & Agent**, save the connection, choose an Agent, and click **Fetch models**. OpenAI-compatible connections query that provider's `/models` endpoint with its saved credential. Unsupported endpoints and CLI/ACP connections keep manual model input; built-in suggestions are not a verified availability list.
+In **Provider & Agent**, opening an Agent loads its model dropdown from the saved connection. Compatible APIs use `/models`, Claude and Codex query their local CLI, and ACP reads the session's model options. Existing selections are preserved. Use **Refresh models** to query again.
+
+Code delegations and team workers use isolated Git worktrees. Council skips root and nested `node_modules` during checkout. After marking tasks complete and merging their commits into the project’s current branch, use **Clean up merged worktrees** in task details or in the topic’s task list. The result lists any worktrees retained.
 
 **Test** checks the saved Agent. Native Claude/Codex probes check CLI startup, login, and a model reading a random temporary file with read-only permissions. API probes check an actual response; ACP probes currently verify a session handshake. Results show which checks passed, failed, or remain unverified, plus the requested and provider-reported model when available. A reported name is not independent proof of the underlying model. Tests can incur model charges and do not validate project write access or complete a task. Changing configuration invalidates the displayed result; failures never trigger an automatic model or credential switch.
 
@@ -211,13 +213,19 @@ npm run desktop:install         # check, back up, replace, verify
 
 `desktop:install` refuses to replace the app if the version is unchanged or lower than the installed one, if the worktree is dirty, or if background tasks are running. The full procedure and rollback steps are in [Local release and replacement](docs/local-release.md) (Chinese).
 
-E2E requires Python 3, the Python Playwright package, and its Chromium browser. It uses temporary databases and fake agents, so a passing E2E run is not proof of live provider compatibility or model quality. See the [0.10.1 release review](docs/release-0.10.1.md).
+E2E requires Python 3, the Python Playwright package, and its Chromium browser. It uses temporary databases and fake agents, so a passing E2E run is not proof of live provider compatibility or model quality. See the [0.11.0 release review](docs/release-0.11.0.md).
 
 For contributions, describe the user-visible problem, keep changes within the owning module, run the relevant checks, and update both language READMEs plus the affected directory's `_README.md`. Never include local databases, `.env` files, credentials, or private project captures in a contribution. Detailed Chinese usage is available in the [user guide](docs/usage.md).
 
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.11.0 — 2026-12-01
+
+- Choose from eight offline portraits per agent. The chosen portrait appears in discussions, mentions and delegated tasks. The model picker loads choices from the provider.
+- Use the official Google Antigravity CLI, send bounded excerpts of long discussions, and delegate code changes in separate worktrees. Completed worktrees can be cleared after merge.
+- Schema v21 stores each agent’s optional avatar. Opening an older library backs it up before upgrading.
 
 ### 0.10.6 — 2026-10-18
 
@@ -239,7 +247,7 @@ Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only
 - Blind answers: start a message with several mentions (for example `@claude @codex give me one plan each`) and each agent answers in its own round without seeing the others' answers to this request.
   - The answers move under the invoking message and sit side by side, stacking into one column on narrow screens; unanswered slots show queued or answering.
   - Once everyone has answered, "Have them review each other" asks each agent to review the other's answer: its strongest point, biggest problem, what it would adopt, and which version is better.
-  - When creating a run over HTTP, each round can carry `"blind": true`; this only adds an optional field to the run snapshot, and the database stays at schema v20.
+  - When creating a run over HTTP, each round can carry `"blind": true`; this field is stored in the run snapshot.
 
 ### 0.10.3 — 2026-10-13
 

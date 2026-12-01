@@ -5,11 +5,12 @@
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
+import { withoutNodeModules } from "./managed-worktree.js";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { ProcessResult } from "../process-utils.js";
-import { FORBIDDEN_STAGED_PATH, SECRET_DIFF_PATTERN } from "./delegation-workspace-snapshot.js";
+import { FORBIDDEN_STAGED_PATH, SECRET_DIFF_PATTERN } from "../workspace-draft-policy.js";
 
 export interface BaselineGit {
   /** 失败即抛错的 Git 调用。 */
@@ -27,7 +28,7 @@ export async function createInitialBaseline(root: string, deps: BaselineGit): Pr
   };
   try {
     await deps.git(root, ["read-tree", "--empty"], indexEnv);
-    await deps.git(root, ["add", "--all"], indexEnv);
+    await deps.git(root, ["add", "--all", "--", ".", withoutNodeModules], indexEnv);
     const names = (await deps.git(root,
       ["diff", "--cached", "--name-only", "--diff-filter=ACMRTUXB", "--"], indexEnv)).stdout.split("\n").filter(Boolean);
     if (names.length === 0) {

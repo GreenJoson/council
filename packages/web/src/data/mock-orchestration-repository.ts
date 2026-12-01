@@ -211,6 +211,16 @@ const MOCK_MODEL_ROUTER: ModelRouterSnapshot = {
       modelCandidates: ["kimi-code/k3", "kimi-code/k3-256k"],
     },
     {
+      templateId: "antigravity",
+      slug: "antigravity",
+      displayName: "Google Antigravity",
+      protocol: "acp",
+      runtimeDefinitionId: "antigravity",
+      requiresApiKey: false,
+      brandAssetId: "brand-gemini",
+      modelCandidates: [],
+    },
+    {
       templateId: "gemini-cli-acp",
       slug: "gemini-cli",
       displayName: "Gemini CLI",
@@ -282,6 +292,8 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
 
   async loadCapabilities(): Promise<OrchestrationSnapshot> {
     await waitForMock();
+    if (this.#snapshot.capabilities) this.#snapshot.capabilities.agentAvatars = this.#modelRouter.agents.flatMap(
+      a => a.avatarId && !a.deletedAt ? [{ agentId: a.id, actorId: a.actorId, avatarId: a.avatarId }] : []);
     return cloneSnapshot(this.#snapshot);
   }
 
@@ -313,7 +325,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
         if (!adapter?.available) {
           throw new Error("所选 Agent 当前不能由 Web 主动调用");
         }
-        return { ...round, actorId: adapter.actorId };
+        return { ...round, instruction: round.instruction ?? "回复本轮用户消息", actorId: adapter.actorId };
       }),
       policy: {
         ...structuredClone(CAPABILITIES.defaultPolicy),
@@ -643,6 +655,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
       displayName: input.displayName,
       model: input.model,
       mentionAlias: input.mentionAlias,
+      avatarId: input.avatarId ?? undefined,
       enabled: input.enabled,
       permissionProfile: input.permissionProfile,
       executionRole: input.executionRole,
@@ -666,6 +679,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
       throw new Error("Claude/Codex 系统 Agent 的名称与 @alias 不能修改");
     }
     agent.displayName = input.displayName;
+    if (input.avatarId !== undefined) agent.avatarId = input.avatarId ?? undefined;
     agent.model = input.model;
     agent.mentionAlias = input.mentionAlias;
     agent.enabled = input.enabled;
@@ -687,8 +701,12 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
     return structuredClone(agent);
   }
 
-  async listProviderModels(_providerId: string): Promise<ProviderModels> {
-    return { status: "unsupported", source: "catalog", models: [], checkedAt: new Date().toISOString(), message: "演示模式不连接上游模型列表。" };
+  async listProviderModels(providerId: string): Promise<ProviderModels> {
+    const provider = this.#findProvider(providerId);
+    const template = this.#modelRouter.catalog.providers.find(item => item.slug === provider.slug && item.protocol === provider.protocol);
+    const models = [...new Set([...(template?.modelCandidates ?? []),
+      ...this.#modelRouter.agents.filter(agent => agent.providerId === providerId && !agent.deletedAt && agent.model).map(agent => agent.model)])];
+    return { status: "unsupported", source: "catalog", models, checkedAt: new Date().toISOString(), message: "演示模式不连接上游模型列表。" };
   }
 
   async testAgent(_agentId: string): Promise<AgentConnectionTest> {
@@ -780,8 +798,8 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
   ): Promise<WorkItemDelegation[]> {
     await waitForMock();
     const now = new Date().toISOString();
-    const branchName = `codex/council-batch-${crypto.randomUUID()}`;
-    const delegations = input.workItems.map((item): WorkItemDelegation => ({
+    const batchKey = `codex/council-batch-${crypto.randomUUID()}`;
+    const delegations = input.workItems.map((item, index): WorkItemDelegation => ({
       id: `delegation-${crypto.randomUUID()}`,
       topicId: input.topicId,
       workItemId: item.workItemId,
@@ -795,7 +813,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
       status: "queued",
       attempt: 0,
       maxAttempts: 2,
-      branchName,
+      branchName: `${batchKey}-item-${index + 1}`,
       createdAt: now,
       updatedAt: now,
     }));
@@ -915,12 +933,19 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
 
   /** Mock 只有一个项目：活动 Agent 数直接按全部运行中的 Run 与执行/审核中的委派算，待处理与 listWorkAttention 一样为 0。 */
   #syncActivity(): void {
-    const activeRuns = this.#runs.filter(
-      (run) => run.status === "running" || run.status === "waiting_agent",
-    ).length;
-    const activeDelegations = this.#delegations.filter(
-      (delegation) => delegation.status === "executing" || delegation.status === "reviewing",
-    ).length;
-    this.#snapshot.activity = { activeAgents: activeRuns + activeDelegations, attention: 0 };
+    const activeRuns = this.#runs.filter(run => run.status === "running" || run.status === "waiting_agent");
+    const working = this.#delegations.filter(entry => ["queued", "executing", "reviewing", "changes_requested"].includes(entry.status));
+    const jobs = [...activeRuns.map(run => ({ topicId: run.topicId, running: true, startedAt: run.createdAt })),
+      ...working.map(row => ({ topicId: row.topicId, running: row.status === "executing" || row.status === "reviewing", startedAt: row.createdAt }))];
+    const topics = new Map<string, { topicId: string; running: boolean; startedAt: string }>();
+    for (const job of jobs) {
+      if (!job.topicId) continue;
+      const prior = topics.get(job.topicId);
+      topics.set(job.topicId, { topicId: job.topicId, running: job.running || Boolean(prior?.running),
+        startedAt: prior && prior.startedAt > job.startedAt ? prior.startedAt : job.startedAt });
+    }
+    const attentionTopicIds = [...new Set(this.#runs.filter(row => row.status === "waiting_user").map(row => row.topicId))];
+    this.#snapshot.activity = { activeAgents: jobs.filter(job => job.running).length, workingTopics: [...topics.values()],
+      attention: attentionTopicIds.length, attentionTopicIds };
   }
 }

@@ -92,6 +92,7 @@ export interface CouncilPublicMessage {
   actorId: ActorId;
   kind: MessageKind;
   content: string;
+  memoryExcerpt?: true;
   createdAt: string;
 }
 

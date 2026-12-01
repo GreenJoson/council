@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import agentAvatars from "../../resources/agent-avatars.json" with { type: "json" };
 import path from "node:path";
 import {
   CYCLE_REVIEW_SCOPES,
@@ -156,10 +157,13 @@ export const updateProviderBodySchema = z
   })
   .strict();
 
+const avatarIdSchema = z.string().refine(id => Object.hasOwn(agentAvatars, id), "请选择内置头像。").nullable().optional();
+
 export const createAgentBodySchema = z
   .object({
     providerId: routerIdSchema,
     slug: routerSlugSchema,
+    avatarId: avatarIdSchema,
     displayName: nonBlankString(120),
     model: z.string().max(200),
     mentionAlias: routerSlugSchema,
@@ -171,6 +175,7 @@ export const createAgentBodySchema = z
 
 export const updateAgentBodySchema = z
   .object({
+    avatarId: avatarIdSchema,
     displayName: nonBlankString(120),
     model: z.string().max(200),
     mentionAlias: routerSlugSchema,
@@ -389,16 +394,23 @@ export const listTasksQuerySchema = z
  * code 只接受空数组的规则与资产归属校验在服务层。
  */
 export const startTaskDelegationBodySchema = startWorkItemDelegationBodySchema.extend({
+  useTaskBrief: z.boolean().optional(),
   supervisorAgentId: routerIdSchema.optional(),
   kind: z.enum(WORK_ITEM_KINDS).default("code"),
   inputAssetIds: z.array(z.string().min(1).max(MAX_ID_CHARS)).max(MAX_IMAGE_INPUT_ASSETS).default([]),
 }).strict().superRefine((value, context) => {
+  if (value.useTaskBrief && value.kind !== "code") {
+    context.addIssue({ code: "custom", path: ["useTaskBrief"], message: "只有代码委派能直接使用任务说明。" });
+  }
   if (value.kind === "code" && !value.supervisorAgentId) {
     context.addIssue({ code: "custom", path: ["supervisorAgentId"], message: "代码委派必须指定监督 Agent" });
   }
 });
 
 /** 任务入口的乐观更新：在议题内更新形状上增加可选 brief（仅 image 任务，服务层按 council-brief 严格校验）。 */
+export const cleanupTopicWorktreesBodySchema = z.object({ confirmed: z.literal(true) }).strict();
+export const cleanupTaskWorktreesBodySchema = cleanupTopicWorktreesBodySchema.extend({ expectedVersion: z.number().int().positive() });
+
 export const updateTaskBodySchema = updateWorkItemBodySchema.extend({
   brief: z.record(z.string(), z.unknown()).optional(),
 }).strict();
@@ -582,7 +594,7 @@ export const createRunBodySchema = z
           .object({
             adapterId: z.string().trim().min(1).max(100),
             messageKind: z.enum(MESSAGE_KINDS),
-            instruction: nonBlankString(MAX_INSTRUCTION_CHARS),
+            instruction: nonBlankString(MAX_INSTRUCTION_CHARS).optional(),
             requestMessageId: z
               .string()
               .max(MAX_ID_CHARS)
@@ -591,7 +603,7 @@ export const createRunBodySchema = z
             // 同题盲答：本轮看不到同一 Run 里其他 Agent 这次的回答。
             blind: z.boolean().optional(),
           })
-          .strict(),
+          .strict().refine(round => round.instruction || round.requestMessageId, "请提供本轮指令或已发布的消息 ID。"),
       )
       .min(1)
       .max(MAX_ORCHESTRATION_PLAN_ROUNDS),

@@ -16,6 +16,7 @@ import { createTopicTasks } from "../../tasks/task-intake.js";
 import { HttpError, sendSuccess } from "../responses.js";
 import {
   claimWorkItemBodySchema,
+  cleanupTopicWorktreesBodySchema,
   createWorkItemsBodySchema,
   delegationParamsSchema,
   emptyActionBodySchema,
@@ -32,6 +33,14 @@ import { parse, type HttpRouteContext } from "./context.js";
 
 export function registerWorkItemRoutes(app: Express, context: HttpRouteContext): void {
   const { config, database, orchestration } = context;
+
+  app.post("/api/v1/topics/:topicId/actions/cleanup-worktrees", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    parse(cleanupTopicWorktreesBodySchema, request.body);
+    const manager = orchestration?.delegationManager;
+    if (!manager) throw new HttpError(503, "任务委派服务未启用。");
+    sendSuccess(response, await manager.cleanupTopicWorktrees(topicId));
+  });
 
   app.post("/api/v1/topics/:topicId/work-items", (request, response) => {
     const params = parse(topicParamsSchema, request.params);
@@ -157,9 +166,11 @@ export function registerWorkItemRoutes(app: Express, context: HttpRouteContext):
     if (!orchestration) throw new HttpError(503, "待处理服务未启用。");
     const { topicId } = parse(topicParamsSchema, request.params);
     const { projectPath } = database.getTopic(topicId);
+    const attention = orchestration.attention.list(projectPath);
     sendSuccess(response, {
       ...database.getProjectActivity(projectPath),
-      attention: orchestration.attention.list(projectPath).length,
+      attention: attention.length,
+      attentionTopicIds: attention.map(item => item.topicId),
     });
   });
 

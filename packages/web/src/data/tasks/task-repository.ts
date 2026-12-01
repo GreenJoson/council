@@ -26,7 +26,11 @@ import type {
   UpdateTaskInput,
 } from "../../types/tasks";
 
+export type WorktreeCleanupScope = { taskId: string; expectedVersion: number } | { topicId: string };
+export interface WorktreeCleanupResult { removed: number; retained: { branch: string; reason: string }[] }
+
 export interface TaskRepository {
+  cleanupWorktrees(scope: WorktreeCleanupScope): Promise<WorktreeCleanupResult>;
   /** 当前项目的任务，按 priority 降序、updatedAt 降序（与服务端一致）。 */
   listTasks(filter?: TaskListFilter): Promise<CouncilWorkItem[]>;
   getTask(taskId: string): Promise<TaskDetail>;

@@ -62,6 +62,7 @@ export interface ProviderProfile {
 }
 
 export interface AgentDefinition {
+  avatarId?: string;
   id: string;
   actorId: string;
   providerId: string;
@@ -108,6 +109,7 @@ interface ProviderRow {
 }
 
 interface AgentRow {
+  avatar_id: string | null;
   id: string;
   actor_id: string;
   provider_id: string;
@@ -163,6 +165,7 @@ function agentFromRow(row: AgentRow): AgentDefinition {
   return {
     id: row.id,
     actorId: row.actor_id,
+    ...(row.avatar_id ? { avatarId: row.avatar_id } : {}),
     providerId: row.provider_id,
     slug: row.slug,
     displayName: row.display_name,
@@ -400,6 +403,7 @@ export class ModelRouterStore {
   }
 
   createAgent(input: {
+    avatarId?: string | null;
     id: string;
     actorId: string;
     actorSlug: string;
@@ -445,8 +449,8 @@ export class ModelRouterStore {
         INSERT INTO agent_definitions (
           id, actor_id, provider_id, slug, display_name, model,
           mention_alias, enabled, config_revision, deleted_at, created_at, updated_at,
-          permission_profile, execution_role
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?)
+          permission_profile, execution_role, avatar_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         input.actorId,
@@ -460,6 +464,7 @@ export class ModelRouterStore {
         input.now,
         input.permissionProfile,
         input.executionRole,
+        input.avatarId ?? null,
       );
       this.#database.exec("COMMIT;");
     } catch (error) {
@@ -469,7 +474,17 @@ export class ModelRouterStore {
     return this.getAgent(input.id) as AgentDefinition;
   }
 
+  updateAgentAvatar(id: string, avatarId: string | null, now: string): AgentDefinition {
+    const saved = this.#database.prepare(`
+      UPDATE agent_definitions SET avatar_id = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL RETURNING *
+    `).get(avatarId, now, id) as unknown as AgentRow | undefined;
+    if (!saved) throw new Error("Agent 不存在或已删除。");
+    return agentFromRow(saved);
+  }
+
   updateAgent(input: {
+    avatarId: string | null;
     id: string;
     displayName: string;
     shortName: string;
@@ -501,7 +516,7 @@ export class ModelRouterStore {
       if (lockedIdentity) {
         this.#database.prepare(`
           UPDATE agent_definitions
-          SET model = ?, enabled = ?, permission_profile = ?, execution_role = ?,
+          SET model = ?, enabled = ?, permission_profile = ?, execution_role = ?, avatar_id = ?,
               config_revision = config_revision + 1, updated_at = ?
           WHERE id = ? AND actor_id = ? AND deleted_at IS NULL
         `).run(
@@ -509,6 +524,7 @@ export class ModelRouterStore {
           input.enabled ? 1 : 0,
           input.permissionProfile,
           input.executionRole,
+          input.avatarId,
           input.now,
           input.id,
           current.actorId,
@@ -545,7 +561,7 @@ export class ModelRouterStore {
       this.#database.prepare(`
         UPDATE agent_definitions
         SET display_name = ?, model = ?, mention_alias = ?, enabled = ?,
-            permission_profile = ?, execution_role = ?,
+            permission_profile = ?, execution_role = ?, avatar_id = ?,
             config_revision = config_revision + 1, updated_at = ?
         WHERE id = ? AND deleted_at IS NULL
       `).run(
@@ -555,6 +571,7 @@ export class ModelRouterStore {
         input.enabled ? 1 : 0,
         input.permissionProfile,
         input.executionRole,
+        input.avatarId,
         input.now,
         input.id,
       );

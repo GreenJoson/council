@@ -109,6 +109,17 @@
       "modelCandidates": []
     },
     {
+      "templateId": "antigravity",
+      "slug": "antigravity",
+      "displayName": "Google Antigravity",
+      "protocol": "acp",
+      "runtimeDefinitionId": "antigravity",
+      "baseUrl": null,
+      "requiresApiKey": false,
+      "brandAssetId": "brand-gemini",
+      "modelCandidates": []
+    },
+    {
       "templateId": "gemini-cli-acp",
       "slug": "gemini-cli",
       "displayName": "Gemini CLI",

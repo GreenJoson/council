@@ -203,6 +203,7 @@ export function mapApiTopicSummary(topic: ApiTopic): TopicDetail {
     id: topic.id,
     title: topic.title,
     status: mapSummaryStatus(topic),
+    updatedAt: topic.updatedAt,
     updatedLabel: formatTimestamp(topic.updatedAt),
     ...(topic.workItemProgress ? { workItemProgress: topic.workItemProgress } : {}),
     question: topic.question,
@@ -239,6 +240,7 @@ export function mapApiTopicDetail(detail: ApiTopicDetail): TopicDetail {
     id: detail.topic.id,
     title: detail.topic.title,
     status: mapTopicStatus(detail),
+    updatedAt: detail.topic.updatedAt,
     updatedLabel: formatTimestamp(detail.topic.updatedAt),
     ...(detail.topic.workItemProgress
       ? { workItemProgress: detail.topic.workItemProgress }

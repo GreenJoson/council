@@ -28,6 +28,7 @@ import type {
   ProviderProfile,
 } from "../types/model-router";
 import { useModelDiagnostics } from "../hooks/useModelDiagnostics";
+import { AgentPortrait } from "./AgentPortrait";
 import { BrandGlyph } from "./BrandGlyph";
 import { ClientConfigPanel } from "./ClientConfigPanel";
 import {
@@ -68,6 +69,7 @@ function providerProtocolLabel(protocol: ProviderCatalogEntry["protocol"]): stri
 function agentDraft(agent: AgentDefinition): AgentDefinitionDraft {
   return {
     displayName: agent.displayName,
+    avatarId: agent.avatarId,
     slug: agent.slug,
     model: agent.model,
     mentionAlias: agent.mentionAlias,
@@ -121,7 +123,7 @@ function findBrand(snapshot: ModelRouterSnapshot, provider: ProviderProfile | un
 }
 
 function sameAgentDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
-  return agent.displayName === draft.displayName
+  return agent.avatarId === draft.avatarId && agent.displayName === draft.displayName
     && agent.model === draft.model
     && agent.mentionAlias === draft.mentionAlias
     && agent.enabled === draft.enabled
@@ -153,6 +155,7 @@ export function isKnownProviderTemplate(
 }
 
 function RouterListButton({
+  avatarId,
   title,
   detail,
   brand,
@@ -162,6 +165,7 @@ function RouterListButton({
 }: {
   title: string;
   detail: string;
+  avatarId?: string;
   brand?: BrandAsset;
   selected: boolean;
   active: boolean;
@@ -174,7 +178,7 @@ function RouterListButton({
       aria-pressed={selected}
       onClick={onClick}
     >
-      <span className="model-router-list-icon"><BrandGlyph brand={brand} size={18} /></span>
+      <span className="model-router-list-icon"><AgentPortrait avatarId={avatarId} size={25}><BrandGlyph brand={brand} size={18} /></AgentPortrait></span>
       <span className="model-router-list-copy"><strong>{title}</strong><small>{detail}</small></span>
       <span className={`model-router-list-state ${active ? "is-enabled" : ""}`}>
         <i aria-hidden="true" />{active ? "ON" : "OFF"}
@@ -245,9 +249,10 @@ export function ModelRouterDialog({
     (provider) => provider.id === selectedAgent?.providerId,
   );
 
+  const discoveryProvider = isOpen && (selection?.kind === "agent" || selection?.kind === "new-agent") && agentProvider?.status === "active" ? agentProvider : undefined;
   const diagnostics = useModelDiagnostics(repository,
     JSON.stringify([isOpen, selection, selectedAgent?.updatedAt, agentProvider?.updatedAt, agentForm]),
-    JSON.stringify([isOpen, agentProvider?.id, agentProvider?.updatedAt]), selectedAgent?.id, agentProvider?.id);
+    JSON.stringify([discoveryProvider?.id, discoveryProvider?.updatedAt]), selectedAgent?.id, discoveryProvider?.id);
   if (!isOpen) return null;
 
   async function reload(preferred?: Selection): Promise<ModelRouterSnapshot> {
@@ -326,6 +331,7 @@ export function ModelRouterDialog({
         ? await repository.createAgent({
             providerId: provider.id,
             slug: agentForm.slug,
+            avatarId: agentForm.avatarId,
             displayName: agentForm.displayName,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
@@ -335,6 +341,7 @@ export function ModelRouterDialog({
           })
         : await repository.updateAgent({
             agentId: selectedAgent?.id ?? "",
+            ...(selectedAgent?.avatarId !== agentForm.avatarId ? { avatarId: agentForm.avatarId ?? null } : {}),
             displayName: agentForm.displayName,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
@@ -477,6 +484,7 @@ export function ModelRouterDialog({
                       return (
                         <RouterListButton
                           key={agent.id}
+                          avatarId={agent.avatarId}
                           title={agent.displayName}
                           detail={`@${agent.mentionAlias} · ${provider?.displayName ?? t("未连接")}`}
                           brand={findBrand(snapshot, provider)}
@@ -552,13 +560,7 @@ export function ModelRouterDialog({
                   <AgentDefinitionEditor
                     agent={selectedAgent}
                     provider={agentProvider}
-                    modelCandidates={diagnostics.models?.status === "available" ? diagnostics.models.models :
-                      snapshot.catalog.providers.find(
-                        (template) =>
-                          template.slug === agentProvider.slug
-                          && template.protocol === agentProvider.protocol,
-                      )?.modelCandidates ?? []
-                    }
+                    modelCandidates={diagnostics.models?.models ?? []}
                     brand={selectedBrand}
                     draft={agentForm}
                     busyAction={busyAction ?? diagnostics.busy}
@@ -574,7 +576,7 @@ export function ModelRouterDialog({
                     onDraftChange={(patch) => setAgentForm((current) => current ? { ...current, ...patch } : current)}
                     onSave={() => void saveAgent()}
                     onTest={() => { setResultMessage(null); setErrorMessage(null); void diagnostics.test(); }}
-                    onRefreshModels={() => { setResultMessage(null); setErrorMessage(null); void diagnostics.refresh(); }}
+                    onRefreshModels={discoveryProvider ? diagnostics.refresh : undefined}
                     modelDiscovery={diagnostics.models}
                     diagnosticResult={agentDirty ? undefined : diagnostics.result}
                     diagnosticError={diagnostics.error}

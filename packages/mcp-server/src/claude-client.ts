@@ -11,7 +11,7 @@ import { MAX_MESSAGE_CHARS } from "./constants.js";
 import type { CouncilDatabase } from "./database.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "./pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "./project-path.js";
-import { buildTrustedPrompt } from "./prompt-budget.js";
+import { buildDiscussionPrompt } from "./discussion-context.js";
 import type {
   ClaudeResponse,
   CouncilConfig,
@@ -19,13 +19,6 @@ import type {
   MessageKind,
   TopicDetail,
 } from "./types.js";
-
-function formatMessage(message: CouncilMessage): string {
-  return [
-    `### ${message.actorSnapshot.displayName} / ${message.kind} / ${message.createdAt}`,
-    message.content,
-  ].join("\n");
-}
 
 function buildPrompt(detail: TopicDetail, instruction: string, maxChars: number): string {
   const header = [
@@ -44,15 +37,8 @@ function buildPrompt(detail: TopicDetail, instruction: string, maxChars: number)
     "# 本轮任务",
     instruction,
   ].join("\n");
-  const transcript = detail.messages.map(formatMessage).join("\n\n") || "暂无共享消息。";
-  return buildTrustedPrompt({
-    trustedPrefix: header,
-    transcriptHeader: "\n\n# 已共享的讨论记录\n",
-    transcript,
-    truncationMarker: "[较早记录已截断，只保留最新内容]\n",
-    maxChars,
-    trustedOverflowError: () => new Error("Claude 顾问的可信议题与本轮任务超过上下文上限。"),
-  });
+  return buildDiscussionPrompt(header, detail.messages, maxChars,
+    () => new Error("Claude 顾问的可信议题与本轮任务超过上下文上限。"));
 }
 
 function assertProjectPath(projectPath: string | undefined): string {

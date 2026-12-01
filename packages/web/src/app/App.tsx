@@ -13,6 +13,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { AgentPortraitProvider } from "../components/AgentPortrait";
 import { ConversationList } from "../components/ConversationList";
 import { CreateTopicDialog } from "../features/discussion/CreateTopicDialog";
 import type { DecisionRecordFocusRequest } from "../features/decisions/DecisionRecordsView";
@@ -161,6 +162,7 @@ export default function App() {
   const showsSingleColumn = route.view !== "discussion" || !selectedTopic || isContextCollapsed;
 
   return (
+    <AgentPortraitProvider entries={orch.orchestration?.capabilities?.agentAvatars}>
     <ExecutionRepositoryContext.Provider value={orchestrationRepository}>
     <ProjectFilesProvider projectKey={`${desktopSettings?.logLibrary ?? ""}:${desktopSettings?.currentProjectPath ?? workspace.project.id}`}>
     <div className="app-shell">
@@ -170,7 +172,7 @@ export default function App() {
         onNavigate={navigate} onOpenTopics={() => setIsTopicsOpen(true)}
         onOpenPreferences={() => setIsPreferencesOpen(true)}
         onOpenSettings={() => setIsModelRouterOpen(true)} />
-      <ConversationList project={workspace.project} topics={visibleTopics} tasks={taskStream.tasks}
+      <ConversationList project={workspace.project} topics={visibleTopics} activity={orch.orchestration?.activity} tasks={taskStream.tasks} latestDelegations={taskStream.latestDelegations}
         pipelines={pipelineStream.pipelines} route={route} selectedTopicId={selectedTopic?.id ?? ""}
         isOpen={isTopicsOpen} searchQuery={searchQuery} desktopSettings={desktopSettings ?? undefined}
         onSearchChange={setSearchQuery} onNavigate={navigate} onSelectTopic={openTopic}
@@ -236,5 +238,6 @@ export default function App() {
     </div>
     </ProjectFilesProvider>
     </ExecutionRepositoryContext.Provider>
+    </AgentPortraitProvider>
   );
 }

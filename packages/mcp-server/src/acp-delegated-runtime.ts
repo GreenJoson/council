@@ -766,6 +766,10 @@ export class AcpDelegatedRuntime {
         configOptions = created.configOptions;
         sessionResponse = created;
       }
+      if (definition.requiredSessionMode) {
+        await connection.agent.request(methods.agent.session.setMode,
+          { sessionId: activeSessionId, modeId: definition.requiredSessionMode }, { cancellationSignal: startupSignal });
+      }
       await selectSessionModel(
         connection,
         activeSessionId,

@@ -8,6 +8,8 @@
  */
 import path from "node:path";
 import { realpath } from "node:fs/promises";
+import { OpenAICompatibleRuntimeError } from "../openai-compatible-runtime.js";
+import { AntigravityRuntimeError } from "../antigravity-runtime.js";
 import { ClaudeRuntimeError } from "../claude-runtime.js";
 import { CodexRuntimeError } from "../codex-runtime.js";
 import { CouncilConflictError } from "../errors.js";
@@ -18,10 +20,17 @@ import { DelegationImageError } from "./delegation-image-execution.js";
 import { standaloneCommonDir } from "./delegation-standalone-workspace.js";
 
 export function delegationFailureCode(error: unknown): string {
+  if (error instanceof AntigravityRuntimeError) return error.diagnosticCode;
   if (error instanceof DelegationReviewError) return error.code;
   if (error instanceof DelegationImageError) return error.code;
   if (error instanceof DelegationExecutionCheckpointError) return error.code;
   if (error instanceof Error && error.name === "AbortError") return "cancelled";
+  if (error instanceof OpenAICompatibleRuntimeError) {
+    if (error.diagnosticCode === "authentication") return "authentication_failed";
+    if (error.diagnosticCode === "rate_limited") return "rate_limited";
+    if (error.retryable) return "transient_failure";
+    return error.diagnosticCode;
+  }
   if (error instanceof ClaudeRuntimeError || error instanceof CodexRuntimeError) {
     if (error.diagnosticCode === "stream_output_limit" || error.diagnosticCode === "final_output_limit"
       || ["max_turns_exhausted", "budget_exhausted", "permission_denied", "invalid_result"].includes(error.diagnosticCode)) {

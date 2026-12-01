@@ -44,6 +44,7 @@ export interface ProviderProfile {
 }
 
 export interface AgentDefinition {
+  avatarId?: string;
   id: string;
   actorId: string;
   providerId: string;
@@ -102,6 +103,7 @@ export interface UpdateProviderInput {
 }
 
 export interface CreateAgentInput {
+  avatarId?: string | null;
   providerId: string;
   slug: string;
   displayName: string;
@@ -113,6 +115,7 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentInput {
+  avatarId?: string | null;
   agentId: string;
   displayName: string;
   model: string;

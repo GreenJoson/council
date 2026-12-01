@@ -31,9 +31,11 @@ import type {
 } from "../types/model-router";
 import { useI18n } from "../i18n/I18nProvider";
 import { ModelRouterDiagnostics } from "./ModelRouterDiagnostics";
+import { AgentPortrait, agentAvatarOptions } from "./AgentPortrait";
 import { BrandGlyph } from "./BrandGlyph";
 
 export interface AgentDefinitionDraft {
+  avatarId?: string;
   displayName: string;
   slug: string;
   model: string;
@@ -67,7 +69,7 @@ interface CommonEditorProps {
 interface AgentDefinitionEditorProps extends CommonEditorProps {
   agent?: AgentDefinition;
   provider: ProviderProfile;
-  /** 目录给出的候选模型；只是提示，不是白名单。 */
+  /** 当前连接返回的模型；未提供列表时显示标明来源的目录候选。 */
   modelCandidates: readonly string[];
   modelDiscovery?: ProviderModels;
   diagnosticResult?: AgentConnectionTest;
@@ -96,6 +98,7 @@ interface ProviderProfileEditorProps extends CommonEditorProps {
 
 function EditorHeader({
   brand,
+  avatarId,
   title,
   subtitle,
   isAdding,
@@ -103,6 +106,7 @@ function EditorHeader({
   onActiveChange,
 }: {
   brand?: BrandAsset;
+  avatarId?: string;
   title: string;
   subtitle: string;
   isAdding: boolean;
@@ -112,7 +116,7 @@ function EditorHeader({
   const { t } = useI18n();
   return (
     <header className="model-router-editor-head">
-      <span className="model-router-editor-icon"><BrandGlyph brand={brand} size={22} /></span>
+      <span className="model-router-editor-icon"><AgentPortrait avatarId={avatarId} size={30}><BrandGlyph brand={brand} size={22} /></AgentPortrait></span>
       <span className="model-router-editor-title">
         <span><strong>{title}</strong>{isAdding ? <em>NEW</em> : null}</span>
         <small>{subtitle}</small>
@@ -183,15 +187,17 @@ export function AgentDefinitionEditor({
   const { t } = useI18n();
   const isBusy = busyAction !== null;
   const modelOptional = provider.protocol === "codex-cli";
-  const modelListId = `agent-model-candidates-${provider.id}`;
+  const savedModel = agent?.model;
   const nativeExecution = provider.protocol === "claude-cli" || provider.protocol === "codex-cli";
+  const compatible = provider.protocol === "openai-compatible";
+  const boundedExecution = compatible || provider.runtimeDefinitionId === "antigravity";
   const permissionOptions: ReadonlyArray<{
     value: AgentPermissionProfile;
     label: string;
     detail: string;
   }> = [
     { value: "read_only", label: t("仅讨论"), detail: t("只能阅读、分析和审核，不修改项目") },
-    { value: "workspace_write", label: t("工作区执行"), detail: t("在隔离 worktree 中改代码、运行测试") },
+    { value: "workspace_write", label: t("工作区执行"), detail: compatible ? t("在隔离工作区读取和编辑文本文件") : t("在隔离 worktree 中改代码、运行测试") },
     { value: "danger_full_access", label: t("完全控制"), detail: t("跳过 CLI 权限确认与沙箱") },
   ];
   const roleOptions: ReadonlyArray<{ value: AgentExecutionRole; label: string }> = [
@@ -204,6 +210,7 @@ export function AgentDefinitionEditor({
     <article className="model-router-editor">
       <EditorHeader
         brand={brand}
+        avatarId={draft.avatarId}
         title={isAdding
           ? t("添加 {provider} Agent", { provider: provider.displayName })
           : agent?.displayName ?? t("新 Agent")}
@@ -213,6 +220,20 @@ export function AgentDefinitionEditor({
         onActiveChange={(enabled) => onDraftChange({ enabled })}
       />
       <div className="model-router-editor-fields">
+        <fieldset className="agent-avatar-picker" disabled={isBusy}>
+          <legend>{t("Agent 头像")}</legend>
+          <div className="agent-avatar-options">
+            {[["", "默认头像"] as const, ...agentAvatarOptions].map(([id, label]) => (
+              <label key={id}>
+                <input type="radio" name="agent-avatar" value={id} checked={(draft.avatarId ?? "") === id}
+                  aria-label={t(label)} onChange={() => onDraftChange({ avatarId: id || undefined })} />
+                <span title={t(label)}>
+                  <AgentPortrait avatarId={id} size={27}><BrandGlyph brand={brand} size={23} /></AgentPortrait>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="model-router-field-grid">
           <label>
             <span>{t("Agent 名称")}</span>
@@ -234,34 +255,24 @@ export function AgentDefinitionEditor({
         </div>
         <label>
           <span>{t("模型 ID")}</span>
-          <small>{modelOptional
-            ? t("可以留空并跟随 Codex CLI 默认模型")
-            : t("使用该供应商公布的精确模型标识")}</small>
-          {/*
-            保留自由输入：上游列表也可能不完整，且列出模型不等于账号已获权限。
-            获取失败时显示候选来源，不把静态目录伪装成当前可用列表。
-          */}
-          <input
-            value={draft.model}
-            list={modelCandidates.length > 0 ? modelListId : undefined}
-            placeholder={modelOptional ? t("留空使用 CLI 默认模型") : "provider-model-id"}
-            spellCheck={false}
-            onChange={(event) => onDraftChange({ model: event.target.value })}
-          />
-          {modelCandidates.length > 0 ? (
-            <datalist id={modelListId}>
-              {modelCandidates.map((candidate) => (
-                <option key={candidate} value={candidate} />
-              ))}
-            </datalist>
-          ) : null}
+          <select aria-label={t("模型 ID")} value={draft.model}
+            onChange={event => onDraftChange({ model: event.target.value })}>
+            <option value="" disabled={!modelOptional}>{modelOptional ? t("跟随 Codex CLI 默认模型") : t("请选择模型")}</option>
+            {savedModel && !modelCandidates.includes(savedModel) &&
+              <option value={savedModel}>{savedModel} · {t("已保存")}</option>}
+            {draft.model && draft.model !== savedModel && !modelCandidates.includes(draft.model) &&
+              <option value={draft.model} disabled>{draft.model} · {t("列表已更新")}</option>}
+            {modelCandidates.map(model => <option key={model} value={model}>{model}</option>)}
+          </select>
         </label>
-        <div className="model-discovery">
-          {onRefreshModels ? <button type="button" className="secondary-button compact-button" disabled={isBusy} onClick={onRefreshModels}>
-            {busyAction === "models" ? <LoaderCircle className="spinner" size={14} /> : null}{t("获取模型列表")}
-          </button> : null}
-          <small>{t(modelDiscovery?.message ?? "候选模型仅供填写参考，未验证当前账号权限。")}</small>
-          {modelDiscovery?.status === "available" ? <small>{t("当前连接返回 {count} 个模型", { count: modelDiscovery.models.length })}</small> : null}
+        <div className="model-discovery" aria-live="polite">
+          {onRefreshModels && <button type="button" className="secondary-button compact-button" disabled={isBusy} onClick={onRefreshModels}>
+            {busyAction === "models" && <LoaderCircle className="spinner" size={14} />}
+            {busyAction === "models" ? t("正在获取模型") : t("刷新模型列表")}
+          </button>}
+          {modelDiscovery && <small>{t(modelDiscovery.status === "available"
+            ? "当前连接返回 {count} 个模型" : modelDiscovery.message, { count: modelDiscovery.models.length })}</small>}
+          {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
         </div>
         <label>
           <span>{t("召唤别名")}</span>
@@ -310,7 +321,7 @@ export function AgentDefinitionEditor({
           <div className="agent-permission-options">
             {permissionOptions.map((option) => {
               const roleCanExecute = draft.executionRole === "executor" || draft.executionRole === "hybrid";
-              const disabled = option.value !== "read_only" && (!nativeExecution || !roleCanExecute);
+              const disabled = option.value !== "read_only" && (!roleCanExecute || !(nativeExecution || (boundedExecution && option.value === "workspace_write")));
               return (
                 <label
                   key={option.value}
@@ -333,8 +344,8 @@ export function AgentDefinitionEditor({
               );
             })}
           </div>
-          {!nativeExecution ? (
-            <p className="agent-policy-note"><AlertTriangle size={14} />{t("当前只有 Claude CLI 与 Codex CLI 支持代码执行。")}</p>
+          {!nativeExecution && !boundedExecution ? (
+            <p className="agent-policy-note"><AlertTriangle size={14} />{t("此 Provider 仅支持只读调用。")}</p>
           ) : draft.permissionProfile === "danger_full_access" ? (
             <p className="agent-policy-note is-danger"><AlertTriangle size={14} />{t("完全控制可访问 worktree 之外的主机文件；只应给可信 Agent。")}</p>
           ) : null}
@@ -368,7 +379,7 @@ export function AgentDefinitionEditor({
               {busyAction === "test" ? <LoaderCircle className="spinner" size={15} /> : <TestTube2 size={15} />}{t("测试")}
             </button>
           ) : null}
-          <button className="primary-button compact-button" type="button" disabled={isBusy || !isDirty} onClick={onSave}>
+          <button className="primary-button compact-button" type="button" disabled={isBusy || !isDirty || (draft.enabled && !modelOptional && !draft.model) || Boolean(draft.model && draft.model !== savedModel && !modelCandidates.includes(draft.model))} onClick={onSave}>
             {busyAction === "save" ? <LoaderCircle className="spinner" size={15} /> : <Save size={15} />}
             {isAdding ? t("添加 Agent") : t("保存 Agent")}
           </button>

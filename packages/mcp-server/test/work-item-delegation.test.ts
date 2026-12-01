@@ -407,7 +407,7 @@ test("Claude 与 Codex 可双向指挥，在隔离 worktree 改代码并完成�
   }
 });
 
-test("无 HEAD 的新项目可显式建立安全基线，并在同一分支串行完成整批任务", async () => {
+test("无 HEAD 的新项目可显式建立安全基线，并从前序提交分叉独立工作树完成整批任务", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "council-batch-baseline-"));
   const repositoryPath = path.join(directory, "repository");
   const databasePath = path.join(directory, "council.sqlite3");
@@ -431,7 +431,7 @@ test("无 HEAD 的新项目可显式建立安全基线，并在同一分支串�
   });
   const decision = database.createDecision({
     topicId: topic.id,
-    title: "串行共享分支",
+    title: "串行继承提交",
     decision: "后续任务必须看到前序任务的审核通过提交。",
     rationale: "避免并行 worktree 互相覆盖。",
     alternatives: [],
@@ -497,14 +497,15 @@ test("无 HEAD 的新项目可显式建立安全基线，并在同一分支串�
       createInitialBaseline: true,
     });
     assert.equal(started.length, 2);
-    assert.equal(started[0]?.branchName, started[1]?.branchName);
+    assert.notEqual(started[0]?.branchName, started[1]?.branchName);
     assert.match(started[0]?.branchName ?? "", /^codex\/council-batch-/u);
 
     const firstCompleted = await waitForTerminal(manager, topic.id, started[0]!.id);
     const secondCompleted = await waitForTerminal(manager, topic.id, started[1]!.id);
     assert.equal(firstCompleted.status, "approved", firstCompleted.error ?? firstCompleted.status);
     assert.equal(secondCompleted.status, "approved", secondCompleted.error ?? secondCompleted.status);
-    assert.equal(firstCompleted.branchName, secondCompleted.branchName);
+    assert.notEqual(firstCompleted.branchName, secondCompleted.branchName);
+    assert.equal(secondCompleted.baseCommit, firstCompleted.headCommit);
     assert.ok(secondCompleted.headCommit);
     assert.equal(git(repositoryPath, ["status", "--porcelain=v1"]), "");
     assert.equal(git(repositoryPath, ["show", "HEAD:README.md"]), "# new fixture");

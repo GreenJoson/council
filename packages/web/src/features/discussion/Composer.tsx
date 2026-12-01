@@ -14,6 +14,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { AgentPortrait } from "../../components/AgentPortrait";
 import { Bot, FolderGit2, GitCommitHorizontal, ImagePlus, Link2, ListTodo, MessagesSquare, Plus, Send, TriangleAlert, Workflow, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -443,7 +444,7 @@ export function Composer({
                   }}
                 >
                   <span className={`agent-avatar agent-${candidate.actorId} agent-avatar-small`}>
-                    {candidate.label.slice(0, 2).toUpperCase()}
+                    <AgentPortrait identity={candidate.actorId} size={21}>{candidate.label.slice(0, 2).toUpperCase()}</AgentPortrait>
                   </span>
                   <span className="mention-option-body">
                     <strong>{candidate.label}</strong>

@@ -77,6 +77,7 @@ export interface WorkItemDelegation {
     phase: "brief" | "execution" | "commit" | "review";
     phaseStartedAt: string;
     lastActivityAt: string;
+    firstProgressMs?: number;
     turnsUsed?: number;
     turnLimit?: number;
     toolCalls?: number;
@@ -134,6 +135,7 @@ export interface StartWorkItemDelegationInput {
  * 不需要 topicId；kind 缺省 code、inputAssetIds 缺省 []，与服务端 schema 默认值一致。
  */
 export interface StartTaskDelegationInput {
+  useTaskBrief?: boolean;
   expectedVersion: number;
   /** 代码委派必填；图像委派不进审核三角，省略不发。 */
   supervisorAgentId?: string;
@@ -170,6 +172,7 @@ export interface OrchestrationDefaultPolicy {
 }
 
 export interface OrchestrationCapabilities {
+  agentAvatars?: { agentId: string; actorId: string; avatarId: string }[];
   adapters: OrchestrationAdapter[];
   defaultPolicy: OrchestrationDefaultPolicy;
 }
@@ -258,7 +261,7 @@ export interface CreateOrchestrationRunInput {
   plan: Array<{
     adapterId: string;
     messageKind: OrchestrationMessageKind;
-    instruction: string;
+    instruction?: string;
     requestMessageId?: string;
     blind?: boolean;
   }>;
@@ -428,6 +431,8 @@ export interface CycleMetrics {
 
 /** 当前项目范围的活动计数：activeAgents 只数正在跑的 Run 与执行/审核中的委派，attention 是需要人处理的议题数。 */
 export interface ProjectActivity {
+  workingTopics?: { topicId: string; running: boolean; startedAt: string }[];
+  attentionTopicIds?: string[];
   activeAgents: number;
   attention: number;
 }

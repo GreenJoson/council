@@ -23,6 +23,7 @@ export interface AcpRuntimeDefinition {
   agentCommand: string;
   versionArgs: readonly string[];
   modelSelection: "launch-args" | "session-config";
+  requiredSessionMode?: string;
   buildLaunchArgs(context: AcpLaunchContext): string[];
   /** Runtime 声明能力；实际授权必须再与 Council policy 取交集。 */
   declaredCapabilities: readonly RuntimeCapabilityKey[];
@@ -146,12 +147,23 @@ export function createProductionAcpRuntimeRegistry(
         "Kimi Code 当前不可用或未登录；请检查本机安装和登录状态。",
     },
     {
+      id: "antigravity",
+      displayName: "Google Antigravity",
+      agentCommand: config.antigravityCommand ?? "agy",
+      versionArgs: ["--version"],
+      modelSelection: "session-config",
+      requiredSessionMode: "plan",
+      buildLaunchArgs: () => ["acp", "--sandbox", "--include-default-customizations=false"],
+      declaredCapabilities: ["text", "repository_read", "session_resume"],
+      limitationWhenUnavailable: "请先安装官方 Antigravity CLI 并通过 agy 完成登录。",
+    },
+    {
       id: "gemini-cli",
       displayName: "Gemini CLI",
       agentCommand: config.geminiAcpCommand,
       versionArgs: ["--version"],
       modelSelection: "launch-args",
-      buildLaunchArgs: ({ model }) => ["--model", model, "--acp"],
+      buildLaunchArgs: ({ model }) => [...(model ? ["--model", model] : []), "--acp"],
       declaredCapabilities: [
         "text",
         "repository_read",
@@ -171,8 +183,7 @@ export function createProductionAcpRuntimeRegistry(
         "--no-auto-update",
         "--cwd",
         cwd,
-        "--model",
-        model,
+        ...(model ? ["--model", model] : []),
         "agent",
         "stdio",
       ],
