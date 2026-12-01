@@ -169,7 +169,7 @@ function createOrchestrationFixture(): OrchestrationFixture {
         },
       });
     }
-    if (/^\/api\/v1\/topics\/[^/]+\/runtime-bindings$/u.test(url.pathname)) {
+    if (/^\/api\/v1\/topics\/[^/]+\/(runtime-bindings|discussion-group)$/u.test(url.pathname)) {
       return success([]);
     }
     if (/^\/api\/v1\/topics\/[^/]+\/cycle$/u.test(url.pathname)) {

@@ -38,7 +38,7 @@ Council 的生产数据库只有一个 schema 迁移所有者：Node Agent Servi
 
 ## 版本规则
 
-当前 schema 版本为 `21`。v19 新增资产库，v20 新增 Worker 团队，v21 给 Agent 增加可空的内置头像 ID，旧 Agent 继续使用默认外观。版本 2 引入动态 Actor Identity；v3–v5 拆分 Provider/Agent、
+当前 schema 版本为 `23`。v23 保存各 Agent 的可选推理强度、各议题的成员顺序、压缩阈值及摘要游标。v22 增加 Agent 档案、记忆维护记录和任务 PR 交付信息。v19 新增资产库，v20 新增 Worker 团队，v21 给 Agent 增加可空的内置头像 ID，旧 Agent 继续使用默认外观。版本 2 引入动态 Actor Identity；v3–v5 拆分 Provider/Agent、
 冻结历史身份并增加配置 revision；v6 增加 RuntimeBinding、双 lease 与请求账本；v7–v8
 增加可恢复的 DiscussionCycle、阻断提问与能力快照；v9 在不改变既有公开内容语义的前提下，
 扩展 Provider/Runtime 约束以接纳 Kimi ACP；v10 将供应商专用协议归一为通用 `acp`，

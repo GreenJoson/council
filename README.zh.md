@@ -8,7 +8,7 @@
 
 Council 把 Claude、Codex 和其他已配置 Agent 放进同一个项目、同一个议题。从提案、独立审查、人工决策到隔离实施，不必再靠你在聊天窗口之间反复搬运消息。
 
-当前桌面版本为 **0.12.2**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
+当前桌面版本为 **0.13.0**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
 
 ## 解决什么问题？
 
@@ -213,13 +213,17 @@ npm run desktop:install         # 检查、备份、替换、核对
 
 `desktop:install` 遇到以下情况会拒绝替换：版本号没变或比已装的低、工作区不干净、后台有任务在执行。完整流程和回退方法见[本地发版与替换](docs/local-release.md)。
 
-E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临时数据库和 Agent 替身。通过 E2E 不代表真实上游模型兼容性或回答质量已经验收。当前版本的验证结果见 [0.12.2 发布审核](docs/release-0.12.2.md)。
+E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临时数据库和 Agent 替身。通过 E2E 不代表真实上游模型兼容性或回答质量已经验收。当前版本的验证结果见 [0.13.0 发布审核](docs/release-0.13.0.md)。
 
 贡献时请说明实际用户问题，保持模块职责清晰，执行相关检查，并同步更新中英文 README 和受影响目录的 `_README.md`。不要提交本地数据库、`.env`、凭据或私人项目截图。详细流程与故障排查见 [使用指南](docs/usage.md)。
 
 ## 更新日志
 
 发布审核记录放在 `docs/`，0.9.2 之前的版本只保留在 git 历史里。
+
+### 0.13.0 — 2026-12-02
+
+议题可预设群聊成员。普通消息按成员顺序各答一次，多人点名也共享之前的回答。每位成员可按字符数自动压缩议题历史，也可手动压缩。新增 DeepSeek Harness 原生 CLI 连接和 Codex Agent 推理强度设置。
 
 ### 0.12.2 — 2026-12-02
 

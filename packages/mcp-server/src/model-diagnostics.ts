@@ -11,7 +11,7 @@ export interface AgentProbeResult {
   requestedModel: string;
   observedModel?: string;
 }
-export interface DiscoveredModel { id: string; displayName?: string; description?: string }
+export interface DiscoveredModel { id: string; displayName?: string; description?: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string; isDefault?: boolean }
 
 /** 厂商展示文案只供界面使用；模型调用保留相互独立的原始标识。 */
 export function discoveredModel(id: string, name: unknown, description: unknown): DiscoveredModel {

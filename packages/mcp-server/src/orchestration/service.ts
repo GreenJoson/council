@@ -559,10 +559,10 @@ export function createProductionOrchestrationService(
   modelRouter.registerModelLister((baseUrl, apiKey) => remoteModelClient.listModels(baseUrl, apiKey));
   modelRouter.registerTester(createModelRouterProbe({ claude: claudeRuntime, codex: codexRuntime, remote: remoteModelClient,
     claudeModel: councilConfig.claudeModel, codexModel: councilConfig.codexModel,
-    acp: async (provider, cwd, model) => {
+    acp: async (provider, cwd, model, apiKey) => {
       const definition = acpDefinitionForProvider(provider, acpRegistry);
       const granted = grantRuntimeCapabilities(definition.declaredCapabilities, defaultPolicyCapabilitiesForTransport("acp"));
-      await acpRuntime.probe(definition, cwd, model, granted);
+      await acpRuntime.probe(definition, cwd, model, granted, apiKey);
     },
   }));
 
@@ -593,6 +593,7 @@ export function createProductionOrchestrationService(
         adapter: new CodexAgentAdapter(codexRuntime, {
           adapterId: agent.id,
           maxContextChars: councilConfig.maxContextChars,
+          getReasoningEffort: () => modelRouter.getAgent(agent.id)?.reasoningEffort,
           getModel: () => modelRouter.getAgent(agent.id)?.model || councilConfig.codexModel,
         }),
         // 生图探针随可用性一起刷新：只有探针通过才声明 image_generate/image_input。

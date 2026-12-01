@@ -190,6 +190,7 @@ export function WorkspaceMain({
         onClose={onCloseInspector}
         orchestration={orch.orchestration}
         orchestrationBusyAction={orch.busyAction}
+        onUpdateMember={orch.updateDiscussionMember}
         onStartCycle={orch.startCycle}
         onAnswerCycleQuestion={orch.answerCycleQuestion}
         onSubmitFixes={orch.submitFixes}

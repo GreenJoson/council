@@ -34,6 +34,7 @@ export interface DelegationRuntimeInput {
 }
 interface Dependencies {
   remote?: CompatibleDelegationRuntime;
+  harness?: (input: DelegationRuntimeInput, onProgress: (event: NativeRuntimeProgress) => void) => Promise<{ content: string; sessionId: string }>;
   antigravity?: AntigravityRuntime;
   claude: ClaudeRuntime;
   codex: CodexRuntime;
@@ -97,8 +98,12 @@ export async function runDelegationRuntimeStage(input: DelegationRuntimeInput, d
           onCompaction: () => deps.record(id, "session.compacted", { stage }),
         });
         break;
-      case "codex-cli": result = await deps.codex.generate(common); break;
+      case "codex-cli": result = await deps.codex.generate({ ...common, reasoningEffort: input.agent.reasoningEffort }); break;
       case "acp":
+        if (deps.provider.runtimeDefinitionId === "deepseek-harness" && deps.harness) {
+          result = await deps.harness(invocation, reportRuntimeProgress);
+          break;
+        }
         if (deps.provider.runtimeDefinitionId !== "antigravity" || !deps.antigravity) throw new Error("当前 ACP Provider 不支持代码委派。");
         result = await deps.antigravity.generate(invocation, reportRuntimeProgress);
         break;

@@ -4,6 +4,7 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `deepseek-delegation.ts` | 委派运行时 | 在委派目录中启动 DeepSeek Harness ACP 会话，按阶段传入权限和凭据并回收进程 |
 | `delegation-checkpoint.ts` | 检查点协议 | 私有指令与进度、公开白名单投影 |
 | `delegation-runtime-stage.ts` | 阶段执行 | 独立预算、早期会话与进度持久化，仅只读瞬态故障有界重试 |
 | `delegation-task-context.ts` | 任务上下文 | 完整保留任务、约束与已接受结论，只节选背景；关键材料超限在派发前拒绝，完整内容参与指纹；代码委派输入图段落只列相对路径 |

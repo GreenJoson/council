@@ -207,13 +207,14 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
     generation: number,
   ): Promise<OrchestrationSnapshot> {
     try {
-      const [status, runs, runtimeBindings, cycle, cycleMetrics, activity] = await Promise.all([
+      const [status, runs, runtimeBindings, cycle, cycleMetrics, activity, discussionGroup] = await Promise.all([
         this.#loadStatus(),
         this.#loadAllRuns(topicId),
         this.#loadRuntimeBindings(topicId),
         this.#loadCycle(topicId),
         this.#loadCycleMetrics(),
         this.#loadActivity(topicId),
+        this.#discussionGroup(topicId),
       ]);
       if (generation !== this.#selectionGeneration) {
         return cloneSnapshot(this.#snapshot);
@@ -227,7 +228,7 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
         runs,
         runtimeBindings,
         cycle,
-        cycleMetrics,
+        cycleMetrics, discussionGroup,
         activity,
         agentOutputs: this.#outputsForTopic(topicId),
         sync: { status: "connected", label: "自动轮次已同步" },
@@ -241,6 +242,23 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
     }
   }
 
+  async #discussionGroup(topicId: string, agentId?: string, patch?: import("../types/orchestration").GroupPatch) {
+    return requestApiData(this.#fetcher, createApiUrl(this.#baseUrl, `/api/v1/topics/${encodeURIComponent(topicId)}/discussion-group`
+      + (agentId ? "/" + encodeURIComponent(agentId) : "")), value => {
+      if (!Array.isArray(value) || !value.every(row => row && typeof row.agentId === "string"
+        && typeof row.member === "boolean" && Number.isSafeInteger(row.pending) && row.pending >= 0 && Number.isSafeInteger(row.threshold) && row.threshold > 0)) {
+        throw new Error("群聊成员数据无效。");
+      }
+      return value as import("../types/orchestration").DiscussionGroupMember[];
+    }, patch ? jsonRequest(patch, "PUT") : undefined);
+  }
+  async updateDiscussionMember(topicId: string, agentId: string, patch: import("../types/orchestration").GroupPatch) {
+    const discussionGroup = await this.#discussionGroup(topicId,agentId,patch);
+    if (this.#snapshot.activeTopicId === topicId) {
+      this.#snapshot = { ...this.#snapshot, discussionGroup };
+      this.#publishSnapshot();
+    }
+  }
   async getRun(runId: string): Promise<OrchestrationRun> {
     return requestApiData(
       this.#fetcher,
@@ -487,6 +505,7 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
         displayName: input.displayName,
         model: input.model,
         mentionAlias: input.mentionAlias,
+        reasoningEffort: input.reasoningEffort,
         avatarId: input.avatarId,
         persona: input.persona,
         enabled: input.enabled,
@@ -508,6 +527,7 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
         displayName: input.displayName,
         model: input.model,
         mentionAlias: input.mentionAlias,
+        reasoningEffort: input.reasoningEffort,
         avatarId: input.avatarId,
         persona: input.persona,
         expectedConfigRevision: input.expectedConfigRevision,
@@ -1002,9 +1022,10 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
         const selectionGeneration = this.#selectionGeneration;
         const orchestrationChanged = status.orchestration !== this.#appliedOrchestrationRevision;
         // 活动计数里的「待处理」也随内容版本（拟议决策）变化，所以每次总版本变了都重读，不只盯编排版本
-        const [runs, activity] = await Promise.all([
+        const [runs, activity, discussionGroup] = await Promise.all([
           orchestrationChanged && topicId ? this.#loadAllRuns(topicId) : Promise.resolve(undefined),
           topicId ? this.#loadActivity(topicId) : Promise.resolve(undefined),
+          topicId ? this.#discussionGroup(topicId) : Promise.resolve(undefined),
         ]);
         if (
           this.#listeners.size === 0
@@ -1021,14 +1042,14 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
           }
           this.#snapshot = {
             ...this.#snapshot,
-            runs: runs ?? [],
+            discussionGroup, runs: runs ?? [],
             agentOutputs: topicId ? this.#outputsForTopic(topicId) : [],
             activity,
             sync: { status: "connected", label: "自动轮次已实时校准" },
           };
           this.#publishSnapshot();
-        } else if (activity && !sameActivity(activity, this.#snapshot.activity)) {
-          this.#snapshot = { ...this.#snapshot, activity };
+        } else if (activity && (!sameActivity(activity, this.#snapshot.activity) || JSON.stringify(this.#snapshot.discussionGroup) !== JSON.stringify(discussionGroup))) {
+          this.#snapshot = { ...this.#snapshot, activity, discussionGroup };
           this.#publishSnapshot();
         }
         return true;

@@ -437,7 +437,16 @@ export interface ProjectActivity {
   attention: number;
 }
 
+export interface DiscussionGroupMember {
+  agentId: string;
+  member: boolean;
+  threshold: number;
+  pending: number;
+  compactedAt: string | null;
+}
+export interface GroupPatch { member?: boolean; threshold?: number; compact?: boolean }
 export interface OrchestrationSnapshot {
+  discussionGroup?: DiscussionGroupMember[];
   /** 已应用的数据库编排版本；草稿文本更新不推进它。 */
   revision?: number;
   capabilities?: OrchestrationCapabilities;

@@ -30,6 +30,7 @@ import type {
 } from "../../types/orchestration";
 import { useI18n } from "../../i18n/I18nProvider";
 import { AutoRoundsPanel } from "./AutoRoundsPanel";
+import { DiscussionMembers } from "./DiscussionMembers";
 import { CyclePanel } from "./CyclePanel";
 import { ImplementationSummary } from "../../components/ImplementationProgress";
 import {
@@ -40,6 +41,7 @@ import {
 } from "../../components/presentation";
 
 export interface InspectorPanelProps {
+  onUpdateMember: (id: string, patch: import("../../types/orchestration").GroupPatch) => Promise<void>;
   topic: TopicDetail;
   participants: Map<string, Participant>;
   isRecordingManualDecision: boolean;
@@ -82,6 +84,7 @@ export function InspectorPanel({
   onClose,
   orchestration,
   orchestrationBusyAction,
+  onUpdateMember,
   onStartCycle,
   onAnswerCycleQuestion,
   onSubmitFixes,
@@ -112,6 +115,9 @@ export function InspectorPanel({
         </button>
       </div>
 
+      <DiscussionMembers key={topic.id} snapshot={orchestration?.activeTopicId === topic.id ? orchestration : null} update={onUpdateMember} />
+      <details key={"cycle-" + topic.id + (orchestration?.cycle?.cycle.status ?? "")} open={orchestration?.cycle?.cycle.status === "active"}>
+        <summary>{t("结构化圆桌")}</summary>
       <CyclePanel
         topicId={topic.id}
         initiatorActorId={topic.owner}
@@ -124,6 +130,8 @@ export function InspectorPanel({
         onAbandon={onAbandonCycle}
         onRecordManualDecision={onRecordManualDecision}
       />
+
+      </details>
 
       {leadDecision ? (
         <section className="decision-card decision-package-summary-card">

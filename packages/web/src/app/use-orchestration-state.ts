@@ -107,8 +107,7 @@ export function useOrchestrationState(
 
   /**
    * @claude/@codex 召唤语法糖的第二步：公开消息已发布后发起自动 run。
-   * 召唤一位 Agent 是单轮；召唤多位时每位一轮、同一条请求消息，并标记 blind——
-   * 服务端在后答的 Agent 上下文里藏掉先答者本次的回答，保证各自独立作答。
+   * 每位成员依序回答一次，服务端用同一个请求 ID 找到之前成员的发言。
    * 失败只报"消息已发布，但自动回应启动失败"，不回滚已发布的消息。
    */
   async function triggerMentionRun(
@@ -127,7 +126,6 @@ export function useOrchestrationState(
           // 常规 @ 消息已发布，服务端按 ID 取正文，多 Agent 共用一次上传。
           ...(mention.instructions?.[adapterId] ? { instruction: mention.instructions[adapterId] } : {}),
           requestMessageId,
-          ...(mention.adapterIds.length > 1 ? { blind: true } : {}),
         })),
       });
       setBusyAction(`start:${created.id}`);
@@ -308,6 +306,7 @@ export function useOrchestrationState(
     retryCapabilities,
     retryRuns,
     clearErrors,
+    updateDiscussionMember: (id: string, patch: import("../types/orchestration").GroupPatch) => orchestrationRepository.updateDiscussionMember(activeTopicId, id, patch),
     triggerMentionRun,
     startCycle,
     answerCycleQuestion,

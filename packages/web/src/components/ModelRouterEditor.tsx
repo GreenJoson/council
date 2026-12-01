@@ -36,6 +36,7 @@ import { BrandGlyph } from "./BrandGlyph";
 
 export interface AgentDefinitionDraft {
   persona?: AgentDefinition["persona"];
+  reasoningEffort?: string;
   avatarId?: string;
   displayName: string;
   slug: string;
@@ -190,6 +191,8 @@ export function AgentDefinitionEditor({
   const modelOptional = provider.protocol === "codex-cli";
   const persona = draft.persona ?? { profession: "", personality: "", allowed: "", forbidden: "", memories: [] };
   const modelEntries = new Map(modelDiscovery?.entries?.map(entry => [entry.id, entry]));
+  const effortModel = draft.model ? modelEntries.get(draft.model) : modelDiscovery?.entries?.find(entry => entry.isDefault);
+  const levels = effortModel?.reasoningEfforts ?? [];
   const modelLabel = (id: string) => {
     const label = modelEntries.get(id)?.displayName;
     if (label) return label;
@@ -202,7 +205,7 @@ export function AgentDefinitionEditor({
   const savedModel = agent?.model;
   const nativeExecution = provider.protocol === "claude-cli" || provider.protocol === "codex-cli";
   const compatible = provider.protocol === "openai-compatible";
-  const boundedExecution = compatible || provider.runtimeDefinitionId === "antigravity";
+  const boundedExecution = compatible || provider.runtimeDefinitionId === "antigravity" || provider.runtimeDefinitionId === "deepseek-harness";
   const permissionOptions: ReadonlyArray<{
     value: AgentPermissionProfile;
     label: string;
@@ -268,7 +271,7 @@ export function AgentDefinitionEditor({
           <label htmlFor="model-router-agent-model">{t("模型")}</label>
           <div className="model-discovery-controls">
             <select id="model-router-agent-model" value={draft.model}
-              onChange={event => onDraftChange({ model: event.target.value })}>
+              onChange={event => onDraftChange({ model: event.target.value, reasoningEffort: undefined })}>
               <option value="" disabled={!modelOptional}>{modelOptional ? t("跟随 Codex CLI 默认模型") : t("请选择模型")}</option>
               {savedModel && !modelCandidates.includes(savedModel) &&
                 <option value={savedModel}>{modelLabel(savedModel)} · {t("已保存")}</option>}
@@ -288,6 +291,15 @@ export function AgentDefinitionEditor({
             {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
           </div>
         </div>
+        {modelOptional && <label>
+          <span>{t("推理强度")}</span>
+          <select value={draft.reasoningEffort ?? ""} disabled={isBusy}
+            onChange={event => onDraftChange({ reasoningEffort: event.target.value || undefined })}>
+            <option value="">{t("跟随模型默认")}{effortModel?.defaultReasoningEffort ? ` · ${effortModel.defaultReasoningEffort}` : ""}</option>
+            {draft.reasoningEffort && !levels.includes(draft.reasoningEffort) && <option value={draft.reasoningEffort}>{draft.reasoningEffort} · {t("已保存")}</option>}
+            {levels.map(level => <option key={level} value={level}>{level}</option>)}
+          </select>
+        </label>}
         <label>
           <span>{t("召唤别名")}</span>
           <small>{t("Composer 中直接使用；每个 Agent 必须唯一")}</small>

@@ -130,6 +130,8 @@ if (mode === "fresh") {
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
       ALTER TABLE agent_definitions DROP COLUMN avatar_id;
+      DROP TABLE IF EXISTS discussion_group_members;
+      ALTER TABLE agent_definitions DROP COLUMN reasoning_effort;
       ALTER TABLE agent_definitions DROP COLUMN persona_json;
       ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
       ALTER TABLE agent_definitions DROP COLUMN config_revision;
@@ -202,6 +204,8 @@ if (mode === "fresh") {
       ALTER TABLE agent_definitions DROP COLUMN permission_profile;
       ALTER TABLE agent_definitions DROP COLUMN execution_role;
       ALTER TABLE agent_definitions DROP COLUMN avatar_id;
+      DROP TABLE IF EXISTS discussion_group_members;
+      ALTER TABLE agent_definitions DROP COLUMN reasoning_effort;
       ALTER TABLE agent_definitions DROP COLUMN persona_json;
       ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
     `);

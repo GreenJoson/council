@@ -242,6 +242,7 @@ export class AcpDelegatedAgentAdapter implements AgentAdapter {
     try {
       const result = await this.runtime.generate({
         definition: this.definition,
+        apiKey: this.definition.launchEnvironment ? await this.router.getApiKeyForAgent(agent.id) : undefined,
         grantedCapabilities: this.grantedCapabilities,
         bindingId: input.runtimeBindingId,
         cwd,

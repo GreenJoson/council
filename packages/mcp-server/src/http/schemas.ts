@@ -35,6 +35,7 @@ import {
   MAX_INSTRUCTION_CHARS,
   MAX_LIST_LIMIT,
   MAX_MESSAGE_CHARS,
+  MAX_HUMAN_MESSAGE_CHARS,
   MAX_ORCHESTRATION_PLAN_ROUNDS,
   MAX_PATH_CHARS,
   MAX_QUESTION_CHARS,
@@ -164,6 +165,7 @@ export const createAgentBodySchema = z
   .object({
     providerId: routerIdSchema,
     slug: routerSlugSchema,
+    reasoningEffort: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u).nullable().optional(),
     avatarId: avatarIdSchema,
     persona: agentPersonaSchema.optional(),
     displayName: nonBlankString(120),
@@ -178,6 +180,7 @@ export const createAgentBodySchema = z
 export const updateAgentBodySchema = z
   .object({
     expectedConfigRevision: z.number().int().positive().optional(),
+    reasoningEffort: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/u).nullable().optional(),
     avatarId: avatarIdSchema,
     persona: agentPersonaSchema.optional(),
     displayName: nonBlankString(120),
@@ -259,7 +262,7 @@ export const updateTopicBodySchema = z
 export const createMessageBodySchema = z
   .object({
     kind: z.enum(MESSAGE_KINDS),
-    content: nonBlankString(MAX_MESSAGE_CHARS),
+    content: nonBlankString(MAX_HUMAN_MESSAGE_CHARS),
     parentMessageId: z
       .string()
       .max(MAX_ID_CHARS, "parentMessageId 过长")

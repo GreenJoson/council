@@ -29,6 +29,7 @@ export const REQUIRED_TABLES = [
   "runtime_bindings",
   "runtime_binding_leases",
   "runtime_binding_requests",
+  "discussion_group_members",
   "discussion_cycles",
   "blocking_questions",
   "orchestration_runs",

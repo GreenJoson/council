@@ -182,6 +182,17 @@
       ]
     },
     {
+      "templateId": "deepseek-harness",
+      "slug": "deepseek-harness",
+      "displayName": "DeepSeek Harness (CLI)",
+      "protocol": "acp",
+      "runtimeDefinitionId": "deepseek-harness",
+      "baseUrl": null,
+      "requiresApiKey": true,
+      "brandAssetId": "brand-deepseek",
+      "modelCandidates": []
+    },
+    {
       "templateId": "deepseek",
       "slug": "deepseek",
       "displayName": "DeepSeek",

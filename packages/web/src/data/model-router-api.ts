@@ -149,6 +149,7 @@ export function parseAgentDefinition(value: unknown): AgentDefinition {
     actorId: stringValue(record, "actorId"),
     configRevision: typeof record.configRevision === "number" ? record.configRevision : undefined,
     persona: record.persona === undefined ? undefined : parsePersona(record.persona),
+    reasoningEffort: optionalString(record, "reasoningEffort"),
     avatarId: optionalString(record, "avatarId"),
     providerId: stringValue(record, "providerId"),
     slug: stringValue(record, "slug"),
@@ -247,6 +248,8 @@ export function parseProviderModels(value: unknown): ProviderModels {
   const entries = Array.isArray(record.entries) ? record.entries.map(value => {
     const item = asRecord(value, "model entry");
     return { id: stringValue(item, "id"), displayName: optionalString(item, "displayName"),
+      isDefault: item.isDefault === true, defaultReasoningEffort: optionalString(item, "defaultReasoningEffort"),
+      reasoningEfforts: Array.isArray(item.reasoningEfforts) ? item.reasoningEfforts.filter((level): level is string => typeof level === "string") : undefined,
       description: optionalString(item, "description") };
   }) : undefined;
   return { status, source, entries, models: record.models as string[], checkedAt: stringValue(record, "checkedAt"),

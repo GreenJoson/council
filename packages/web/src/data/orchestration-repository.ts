@@ -40,6 +40,7 @@ import type {
 export type OrchestrationListener = (snapshot: OrchestrationSnapshot) => void;
 
 export interface OrchestrationRepository {
+  updateDiscussionMember(topicId: string, agentId: string, patch: import("../types/orchestration").GroupPatch): Promise<void>;
   resumeWorkItemDelegation(id: string, expectedVersion: number, requestedPermission?: WorkItemDelegation["permissionProfile"]): Promise<WorkItemDelegation>;
   listWorkAttention(topicId: string): Promise<WorkAttention[]>;
   listRuntimeAudit(input: RuntimeAuditQuery): Promise<RuntimeAuditPage>;

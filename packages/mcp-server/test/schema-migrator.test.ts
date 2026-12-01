@@ -309,6 +309,7 @@ async function createCanonicalV2Database(databasePath: string): Promise<void> {
       DROP TABLE runtime_binding_requests;
       DROP TABLE runtime_binding_leases;
       DROP TABLE runtime_bindings;
+      DROP TABLE IF EXISTS discussion_group_members;
       DROP TABLE agent_definitions;
       DROP TABLE provider_profiles;
       DROP TABLE brand_assets;
@@ -393,7 +394,9 @@ function downgradeAgentDefinitionsBeforeVersionFourteen(database: DatabaseSync):
     ALTER TABLE agent_definitions DROP COLUMN permission_profile;
     ALTER TABLE agent_definitions DROP COLUMN execution_role;
     ALTER TABLE agent_definitions DROP COLUMN avatar_id;
-    ALTER TABLE agent_definitions DROP COLUMN persona_json;
+    DROP TABLE IF EXISTS discussion_group_members;
+      ALTER TABLE agent_definitions DROP COLUMN reasoning_effort;
+      ALTER TABLE agent_definitions DROP COLUMN persona_json;
     ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
   `);
 }
@@ -914,6 +917,7 @@ test("v10 起链式升级到当前版本且保留既有议题与决策", async (
           { version: 20, name: "worker-teams" },
           { version: 21, name: "agent-avatars" },
           { version: 22, name: "task-pull-requests" },
+          { version: 23, name: "agent-reasoning-effort" },
         ],
       );
     } finally {
@@ -1948,8 +1952,9 @@ test("账本/user_version 不一致及未来版本均 fail closed", async () => 
         (20, 'worker-teams', '2026-01-20T00:00:00.000Z'),
         (21, 'agent-avatars', '2026-01-21T00:00:00.000Z'),
         (22, 'task-pull-requests', '2026-01-22T00:00:00.000Z'),
-        (23, 'future', '2026-01-21T00:00:00.000Z');
-      PRAGMA user_version = 23;
+        (23, 'agent-reasoning-effort', '2026-01-23T00:00:00.000Z'),
+        (24, 'future', '2026-01-21T00:00:00.000Z');
+      PRAGMA user_version = 24;
     `);
     futureDatabase.close();
     await assert.rejects(

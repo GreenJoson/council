@@ -18,6 +18,7 @@
  * 阶段执行、审核材料、Git 交付与交接分属专用模块；跨工作区不复用模型会话
  */
 
+import { deepSeekDelegation } from "./deepseek-delegation.js";
 import { AntigravityRuntime } from "../antigravity-runtime.js";
 import {
   DEFAULT_CODEX_IMAGE_MAX_OUTPUTS,
@@ -234,6 +235,7 @@ export class WorkItemDelegationManager {
     private readonly codexRuntime: CodexRuntime,
     private readonly compatibleRuntime?: CompatibleDelegationRuntime,
     private readonly antigravityRuntime?: AntigravityRuntime,
+    private readonly harnessRuntime?: ReturnType<typeof deepSeekDelegation>,
   ) {
     this.#audit = new RuntimeAuditStore(config.databasePath, config.sqliteBusyTimeoutMs);
     this.#store = new WorkItemDelegationStore(
@@ -275,7 +277,7 @@ export class WorkItemDelegationManager {
       ...(councilConfig.codexImageIdleTimeoutMs ? { imageIdleTimeoutMs: councilConfig.codexImageIdleTimeoutMs } : {}),
       ...(councilConfig.codexImageMaxOutputs ? { imageMaxOutputs: councilConfig.codexImageMaxOutputs } : {}),
       ...(councilConfig.assets ? { assets: councilConfig.assets } : {}),
-    }, modelRouter, claudeRuntime, codexRuntime, compatibleRuntime, new AntigravityRuntime(councilConfig));
+    }, modelRouter, claudeRuntime, codexRuntime, compatibleRuntime, new AntigravityRuntime(councilConfig), deepSeekDelegation(councilConfig, modelRouter));
   }
 
   initialize(): void {
@@ -734,7 +736,7 @@ export class WorkItemDelegationManager {
     if (!provider || provider.status !== "active") {
       throw new CouncilValidationError("Agent 对应 Provider 不可用。");
     }
-    if (provider.protocol !== "claude-cli" && provider.protocol !== "codex-cli" && provider.protocol !== "openai-compatible" && provider.runtimeDefinitionId !== "antigravity") {
+    if (provider.protocol !== "claude-cli" && provider.protocol !== "codex-cli" && provider.protocol !== "openai-compatible" && provider.runtimeDefinitionId !== "antigravity" && provider.runtimeDefinitionId !== "deepseek-harness") {
       throw new CouncilValidationError("当前 Provider 不支持代码委派。");
     }
     return provider;
@@ -787,7 +789,7 @@ export class WorkItemDelegationManager {
 
   async #runtimeGenerate(input: DelegationRuntimeInput): Promise<RuntimeResult> {
     return runDelegationRuntimeStage(input, { claude: this.claudeRuntime, codex: this.codexRuntime,
-      antigravity: this.antigravityRuntime, remote: this.compatibleRuntime, store: this.#store, provider: this.#requireDelegationProvider(input.agent), maxAttempts: this.config.maxAttempts,
+      harness: this.harnessRuntime, antigravity: this.antigravityRuntime, remote: this.compatibleRuntime, store: this.#store, provider: this.#requireDelegationProvider(input.agent), maxAttempts: this.config.maxAttempts,
       maxContextChars: this.config.maxContextChars, retryDelayMs: this.config.retryDelayMs, record: (id, kind, data) => this.#recordAudit(id, kind, data),
       failureMessage: publicFailure });
   }

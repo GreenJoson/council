@@ -92,6 +92,7 @@ export interface UpdateProviderInput {
 
 export interface CreateAgentInput {
   persona?: AgentPersona;
+  reasoningEffort?: string | null;
   avatarId?: string | null;
   providerId: string;
   slug: string;
@@ -106,6 +107,7 @@ export interface CreateAgentInput {
 export interface UpdateAgentDefinitionInput {
   expectedConfigRevision?: number;
   persona?: AgentPersona;
+  reasoningEffort?: string | null;
   avatarId?: string | null;
   displayName: string;
   model: string;
@@ -170,7 +172,7 @@ function validateExecutionPolicy(
     permissionProfile !== "read_only"
     && provider.protocol !== "claude-cli"
     && provider.protocol !== "codex-cli"
-    && !((provider.protocol === "openai-compatible" || provider.runtimeDefinitionId === "antigravity") && permissionProfile === "workspace_write")
+    && !((provider.protocol === "openai-compatible" || provider.runtimeDefinitionId === "antigravity" || provider.runtimeDefinitionId === "deepseek-harness") && permissionProfile === "workspace_write")
   ) {
     invalid("当前 Provider 不支持此执行权限。");
   }
@@ -364,6 +366,7 @@ export class ModelRouterService {
         await this.secrets.has(provider.credentialRef),
       );
     }
+    if (provider.requiresApiKey && (!provider.credentialRef || !await this.secrets.has(provider.credentialRef))) return false;
     return provider.protocol === "codex-cli" || Boolean(agent.model);
   }
 
@@ -621,6 +624,7 @@ export class ModelRouterService {
     if (input.enabled && provider.status !== "active") {
       invalid("启用 Agent 前必须先启用 Provider。");
     }
+    if (input.reasoningEffort && provider.protocol !== "codex-cli") invalid("推理强度仅适用于 Codex Agent。");
     const slug = normalizeSlug(input.slug, "Agent slug");
     const mentionAlias = normalizeMention(input.mentionAlias);
     const displayName = normalizeName(input.displayName, "Agent 名称");
@@ -635,6 +639,7 @@ export class ModelRouterService {
         id,
         actorId,
         actorSlug: actorId,
+        reasoningEffort: input.reasoningEffort,
         persona: normalizePersona(input.persona),
         avatarId: input.avatarId,
         providerId: provider.id,
@@ -669,8 +674,10 @@ export class ModelRouterService {
       conflict("Agent 配置或记忆已更新，请重新打开后再保存。");
     }
     const persona = input.persona === undefined ? current.persona : normalizePersona(input.persona);
+    const reasoningEffort = input.reasoningEffort === undefined
+      ? (current.model === input.model ? current.reasoningEffort : undefined) : input.reasoningEffort ?? undefined;
     // 展示名称与头像独立于运行配置，历史消息继续使用当时的作者快照。
-    if (JSON.stringify(persona) === JSON.stringify(current.persona) && input.model === current.model && input.mentionAlias === current.mentionAlias && input.enabled === current.enabled
+    if (reasoningEffort === current.reasoningEffort && JSON.stringify(persona) === JSON.stringify(current.persona) && input.model === current.model && input.mentionAlias === current.mentionAlias && input.enabled === current.enabled
       && (input.permissionProfile ?? current.permissionProfile) === current.permissionProfile
       && (input.executionRole ?? current.executionRole) === current.executionRole) {
       const name = normalizeName(input.displayName, "Agent 名称");
@@ -687,12 +694,14 @@ export class ModelRouterService {
     if (input.enabled && provider.status !== "active") {
       invalid("启用 Agent 前必须先启用 Provider。");
     }
+    if (reasoningEffort && provider.protocol !== "codex-cli") invalid("推理强度仅适用于 Codex Agent。");
     const permissionProfile = input.permissionProfile ?? current.permissionProfile;
     const executionRole = input.executionRole ?? current.executionRole;
     validateExecutionPolicy(permissionProfile, executionRole, provider);
     try {
       return this.store.updateAgent({
         id,
+        reasoningEffort,
         persona,
         avatarId: input.avatarId === undefined ? current.avatarId ?? null : input.avatarId,
         displayName: normalizeName(input.displayName, "Agent 名称"),

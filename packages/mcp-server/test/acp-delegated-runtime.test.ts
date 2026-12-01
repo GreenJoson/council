@@ -615,7 +615,7 @@ test("注册表校验 buildLaunchArgs 真正生成的 argv，而不只是静态�
   );
 });
 
-test("生产注册表声明六个 ACP Agent 且不在 Runtime 中分支", () => {
+test("生产注册表声明受支持的 ACP Agent 且不在 Runtime 中分支", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "council-acp-registry-"));
   try {
     const registry = createProductionAcpRuntimeRegistry(
@@ -624,6 +624,7 @@ test("生产注册表声明六个 ACP Agent 且不在 Runtime 中分支", () => 
     assert.deepEqual(
       registry.list().map((definition) => definition.id),
       [
+        "deepseek-harness",
         "kimi-code",
         "antigravity",
         "gemini-cli",

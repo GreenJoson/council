@@ -57,6 +57,8 @@ function isAllowedDelegatedTool(
   if (name === COUNCIL_GIT_DIFF_TOOL_NAME) {
     return capabilities.includes("git_diff");
   }
+  if (kind === "edit") return capabilities.includes("repository_write");
+  if (kind === "execute") return capabilities.includes("shell_write");
   if (kind === "read" || kind === "search") {
     return capabilities.includes("repository_read");
   }
@@ -74,6 +76,7 @@ export interface AcpRuntimeAvailability {
 
 export interface AcpDelegatedRuntimeInput {
   definition: AcpRuntimeDefinition;
+  apiKey?: string;
   /** Council policy 与 Runtime 声明取交集后的唯一有效能力集。 */
   grantedCapabilities: readonly RuntimeCapabilityKey[];
   bindingId: string;
@@ -179,7 +182,7 @@ function sameGitCommitTargets(
 function normalizeModel(model: string, definition: AcpRuntimeDefinition): string {
   return normalizeCliOption(
     model,
-    MODEL_PATTERN,
+    definition.modelIdPattern ?? MODEL_PATTERN,
     () => new AcpDelegatedRuntimeError(
       `${definition.displayName} 模型 ID 格式无效。`,
       false,
@@ -434,6 +437,7 @@ export class AcpDelegatedRuntime {
     cwd: string,
     model: string,
     grantedCapabilities: readonly RuntimeCapabilityKey[],
+    apiKey?: string,
   ): Promise<void> {
     const bindingId = `probe-${randomUUID()}`;
     try {
@@ -442,7 +446,7 @@ export class AcpDelegatedRuntime {
         cwd,
         normalizeModel(model, definition),
         definition,
-        normalizeGrantedCapabilities(definition, grantedCapabilities),
+        normalizeGrantedCapabilities(definition, grantedCapabilities), undefined, [], apiKey,
       );
     } finally {
       await this.closeBinding(bindingId);
@@ -488,6 +492,7 @@ export class AcpDelegatedRuntime {
       grantedCapabilities,
       expectedSessionId,
       gitCommitTargets,
+      input.apiKey,
     );
     if (managed.promptActive) {
       throw new AcpDelegatedRuntimeError(
@@ -507,7 +512,7 @@ export class AcpDelegatedRuntime {
         if (
           update.sessionUpdate === "tool_call"
           && !isAllowedDelegatedTool(
-            update.kind,
+            update.kind === "other" ? input.definition.toolKindsByTitle?.[update.title] ?? update.kind : update.kind,
             update.name,
             managed!.grantedCapabilities,
           )
@@ -639,6 +644,7 @@ export class AcpDelegatedRuntime {
     grantedCapabilities: readonly RuntimeCapabilityKey[],
     sessionId?: string,
     gitCommitTargets: readonly GitCommitGrant[] = [],
+    apiKey?: string,
   ): Promise<ManagedAcpProcess> {
     const rootRealPath = realpathSync(cwd);
     const repositoryRoots = new Set<string>([rootRealPath]);
@@ -661,6 +667,7 @@ export class AcpDelegatedRuntime {
       definition.buildLaunchArgs({ cwd, model }),
       {
         cwd,
+        env: { ...process.env, ...definition.launchEnvironment?.(apiKey, grantedCapabilities.includes("repository_write")) },
         detached: IS_POSIX,
         stdio: ["pipe", "pipe", "pipe"],
         shell: false,
@@ -678,10 +685,11 @@ export class AcpDelegatedRuntime {
         const request = context.params;
         managed?.activeTurn?.onPermission?.(request);
         const kind = request.toolCall.kind ?? "other";
+        // 运行中的工作区工具由原生沙箱执行。交互式升级请求不能借用写入授权。
         const allowed = isAllowedDelegatedTool(
           kind,
           request.toolCall.name,
-          grantedCapabilities,
+          grantedCapabilities.filter(cap => cap !== "repository_write" && cap !== "shell_write"),
         );
         const option = request.options.find((candidate) =>
           candidate.kind === (allowed ? "allow_once" : "reject_once"))

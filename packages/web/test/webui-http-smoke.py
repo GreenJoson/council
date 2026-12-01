@@ -397,7 +397,7 @@ with sync_playwright() as playwright:
     assert page.locator(".model-router-list-item", has_text="DeepSeek").count() == 0
     assert page.locator(".model-router-list-item", has_text="Kimi").count() == 0
     page.get_by_role("button", name="连接 Provider", exact=False).click()
-    page.get_by_role("button", name="DeepSeek", exact=False).wait_for()
+    page.get_by_role("button", name="DeepSeek DeepSeek OpenAI 兼容连接").wait_for()
     provider_catalog = page.locator(".agent-provider-catalog-list")
     kimi_api = provider_catalog.locator("button").filter(
         has=page.get_by_text("Kimi", exact=True)
@@ -411,7 +411,7 @@ with sync_playwright() as playwright:
     assert kimi_code.count() == 1
     assert "OpenAI 兼容连接" in kimi_api.inner_text()
     assert "本机 ACP Agent 连接" in kimi_code.inner_text()
-    page.get_by_role("button", name="DeepSeek", exact=False).click()
+    page.get_by_role("button", name="DeepSeek DeepSeek OpenAI 兼容连接").click()
     page.get_by_text("连接 DeepSeek", exact=True).wait_for()
     page.get_by_role("button", name="取消", exact=True).click()
     page.get_by_role("button", name="关闭模型路由", exact=True).click()
@@ -530,7 +530,7 @@ with sync_playwright() as playwright:
     # 配置由外部 API 客户端写入；重新加载浏览器快照，但不重启 Agent Service。
     page.reload(wait_until="domcontentloaded")
     page.get_by_role("heading", name="真实同步验收", exact=True).wait_for()
-    roundtable_roster = page.locator(".cycle-roster")
+    roundtable_roster = page.locator(".discussion-members")
     roundtable_roster.get_by_text("Router Alpha", exact=True).wait_for()
     roundtable_roster.get_by_text("Router Beta", exact=True).wait_for()
     roundtable_roster.get_by_text("Router Tool", exact=True).wait_for()
@@ -538,6 +538,17 @@ with sync_playwright() as playwright:
 
     # 模型发现、真实响应模型与分项结果在设置页可见；列表不能改写 Agent 模型。
     page.get_by_role("button", name="打开模型与 Provider 设置", exact=True).click()
+    page.locator(".model-router-list-item", has_text="@codex").click()
+    codex_editor = page.locator(".model-router-editor")
+    effort = codex_editor.get_by_role("combobox", name="推理强度")
+    effort.select_option("xhigh")
+    codex_editor.get_by_role("button", name="保存 Agent", exact=True).click()
+    page.get_by_text("Codex 已保存", exact=False).wait_for()
+    assert next(a for a in api_request("GET", "/api/v1/settings/model-router")["agents"] if a["id"] == "codex")["reasoningEffort"] == "xhigh"
+    effort.select_option("")
+    codex_editor.get_by_role("button", name="保存 Agent", exact=True).click()
+    page.wait_for_function("() => [...document.querySelectorAll('.model-router-editor button')].some(b => b.textContent.trim() === '测试' && !b.disabled)")
+    assert not next(a for a in api_request("GET", "/api/v1/settings/model-router")["agents"] if a["id"] == "codex").get("reasoningEffort")
     page.locator(".model-router-list-item").filter(has=page.get_by_text("Router E2E", exact=True)).click()
     page.locator(".model-router-editor").get_by_role("button", name="添加 Agent", exact=True).click()
     adding = page.locator(".model-router-editor")
@@ -644,40 +655,43 @@ with sync_playwright() as playwright:
         exact=True,
     ).wait_for()
 
-    # 同题盲答：一条消息连写两个 @，两位远程 Agent 各答一轮、答题时看不到对方这次的回答；
-    # 全部答完后点「让他们互评」，互评时双方都能读到对方的盲答原文。
+    # 同批次按点名顺序各答一次，第二位能引用第一位刚提交的方案。
     page.get_by_placeholder("写下公开结论、证据或回应…").fill(
-        "@router-alpha @router-beta COUNCIL_BLIND_E2E：各出一版短视频玩法方案。"
+        "@router-alpha @router-beta COUNCIL_GROUP_E2E：各出一版短视频玩法方案。"
     )
-    page.locator(".composer-mention-hint").get_by_text("将各自独立回答", exact=False).wait_for()
+    page.locator(".composer-mention-hint").get_by_text("将依次回答", exact=False).wait_for()
     page.get_by_role("button", name="发布并召唤 Router Alpha、Router Beta", exact=True).click()
-    blind_group = page.locator(".blind-answer-group:not(.is-review)").last
-    blind_group.get_by_text("远程 Alpha 盲答方案：没看到 Beta 的回答。", exact=True).wait_for(timeout=20_000)
-    blind_group.get_by_text("远程 Beta 盲答方案：没看到 Alpha 的回答。", exact=True).wait_for(timeout=20_000)
-    blind_group.locator(".blind-answer-group-status", has_text="已完成").wait_for()
-    blind_cards = blind_group.locator(".message-card")
-    assert blind_cards.count() == 2
-    blind_group.locator(".message-proposal", has_text="远程 Alpha 盲答方案").wait_for()
-    blind_group.locator(".message-note", has_text="远程 Beta 盲答方案").wait_for()
-    # 消息卡有按序号错开的入场动画（位移），量位置前等两张卡的动画都播完。
-    blind_group.evaluate(
-        "group => Promise.all([...group.querySelectorAll('.message-card')]"
-        ".flatMap(card => card.getAnimations()).map(animation => animation.finished))"
-    )
-    first_box, second_box = blind_cards.nth(0).bounding_box(), blind_cards.nth(1).bounding_box()
-    assert abs(first_box["y"] - second_box["y"]) < 2 and second_box["x"] >= first_box["x"] + first_box["width"], (first_box, second_box)
-    blind_runs = [
-        run
-        for run in api_request("GET", f"/api/v1/topics/{topic_id}/runs")["runs"]
-        if len(run["plan"]) == 2 and all(round_plan.get("blind") is True for round_plan in run["plan"])
-    ]
-    assert len(blind_runs) == 1 and blind_runs[0]["status"] == "completed", blind_runs
-    blind_group.get_by_role("button", name="让他们互评", exact=True).click()
-    review_group = page.locator(".blind-answer-group.is-review").last
-    review_group.get_by_text("远程 Alpha 互评：已读到 Beta 的盲答方案。", exact=True).wait_for(timeout=20_000)
-    review_group.get_by_text("远程 Beta 互评：已读到 Alpha 的盲答方案。", exact=True).wait_for(timeout=20_000)
-    blind_group.get_by_text("已发起互评，见下方", exact=True).wait_for()
-    assert review_group.get_by_role("button", name="让他们互评", exact=True).count() == 0
+    page.get_by_text("远程 Alpha 群聊方案：没看到 Beta 的回答。", exact=True).wait_for(timeout=20_000)
+    page.get_by_text("远程 Beta 群聊方案：看到了 Alpha 的回答。", exact=True).wait_for(timeout=20_000)
+    plans = [run for run in api_request("GET", f"/api/v1/topics/{topic_id}/runs")["runs"]
+             if [r["adapterId"] for r in run["plan"]] == [alpha_agent["id"], beta_agent["id"]]]
+    assert len(plans) == 1 and not any(r.get("blind") for r in plans[0]["plan"]), plans
+    wait_for_run_status(plans[0]["id"], "completed")
+
+    # 无 @ 的普通消息按预设成员顺序发起一次；压缩某个成员不改变另一个成员的进度。
+    group = page.locator(".discussion-members")
+    for name in ["Router Alpha", "Router Beta"]:
+        with page.expect_response(lambda res: "/discussion-group/" in res.url and res.request.method == "PUT") as saved_member:
+            group.get_by_role("checkbox", name=name, exact=True).click()
+        assert saved_member.value.ok, saved_member.value.text()
+        group.locator(".discussion-member", has_text=name).locator("input:checked").wait_for()
+    alpha_row = group.locator(".discussion-member", has_text="Router Alpha")
+    beta_row = group.locator(".discussion-member", has_text="Router Beta")
+    page.get_by_placeholder("写下公开结论、证据或回应…").fill("请各用一句话介绍自己的建议。")
+    with page.expect_response(lambda res: res.url.endswith(f"/topics/{topic_id}/runs") and res.request.method == "POST") as created_group:
+        page.get_by_role("button", name="发布并召唤 Router Alpha、Router Beta", exact=True).click()
+    assert created_group.value.ok, created_group.value.text()
+    new_group = created_group.value.json()["data"]
+    assert [r["adapterId"] for r in new_group["plan"]] == [alpha_agent["id"], beta_agent["id"]]
+    wait_for_run_status(new_group["id"], "completed")
+    alpha_row.get_by_role("button", name="立即压缩").click()
+    alpha_row.get_by_text("最近压缩", exact=False).wait_for()
+    states = api_request("GET", f"/api/v1/topics/{topic_id}/discussion-group")
+    assert next(r for r in states if r["agentId"] == alpha_agent["id"])["pending"] == 0
+    assert next(r for r in states if r["agentId"] == beta_agent["id"])["pending"] > 0
+    for row in [alpha_row, beta_row]:
+        row.get_by_role("checkbox").click()
+        row.locator("input:not(:checked)").wait_for()
 
     renamed_alpha = api_request(
         "PUT",
@@ -822,6 +836,19 @@ with sync_playwright() as playwright:
     print(f"议题历史 {sizes['beforeChars']} → {sizes['afterChars']} 字符", flush=True)
     original = api_request("GET", memory_base)
     assert any(m["content"] == text_input for m in original["messages"])
+    # 单条超过 20 万字符时，原文可追溯，每个成员独立推进压缩点。
+    pressure = "压力样本 " * 42_000 + " LONG_INPUT_TAIL"
+    api_request("PUT", memory_base + "/discussion-group/codex", {"threshold": 200_000})
+    raw = api_request("POST", memory_base + "/messages", {"kind": "note", "content": pressure})
+    run = api_request("POST", memory_base + "/runs", {"plan": [{"adapterId": "codex", "messageKind": "note", "requestMessageId": raw["id"]}], "confirmationBeforeCompletion": False})
+    api_request("POST", f"/api/v1/runs/{run['id']}/actions/start")
+    wait_for_run_status(run["id"], "completed")
+    states = api_request("GET", memory_base + "/discussion-group")
+    compacted = next(r for r in states if r["agentId"] == "codex")
+    assert compacted["compactedAt"] and compacted["pending"] < 200_000, compacted
+    assert next(r for r in states if r["agentId"] == "claude")["pending"] >= 200_000
+    assert any(m["content"] == pressure for m in api_request("GET", memory_base)["messages"])
+
     api_expect_error("POST", f"/api/v1/topics/{topic_id}/runs", 400, {"plan": [{"adapterId": "claude", "messageKind": "note", "requestMessageId": sent["requestMessageId"]}]})
     print("长消息按 ID 派发、原文保存、历史约束与最新证据压缩通过", flush=True)
     page.goto(f"{WEB_URL}#/discussion/{topic_id}", wait_until="domcontentloaded")
@@ -1629,8 +1656,6 @@ with sync_playwright() as playwright:
     assert redispatched["pipeline"]["task"]["title"] == f'{dispatched["pipeline"]["task"]["title"]}（2）', redispatched["pipeline"]["task"]
     # 删除：阶段在跑时 409 要求先取消（版本被驱动抢先推进时按最新版本重试）；已取消的整棵子树物理删除，
     # 详情 404、实施项链接随之清掉，图片仍留在资产库。
-    page.goto(f"{WEB_URL}#/pipelines", wait_until="domcontentloaded")
-    page.get_by_role("heading", name="流水线", exact=True).wait_for()
     for _ in range(5):
         running_detail = api_request("GET", f"/api/v1/pipelines/{redispatch_id}")
         assert pipeline_stage(running_detail, "image")["status"] == "running", running_detail["document"]
@@ -1638,6 +1663,8 @@ with sync_playwright() as playwright:
         if refused["message"] != "流水线已被更新，请刷新后重试。":
             break
     assert refused["message"] == "流水线还在运行，请先取消再删除。", refused
+    page.goto(f"{WEB_URL}#/pipelines", wait_until="domcontentloaded")
+    page.get_by_role("heading", name="流水线", exact=True).wait_for()
     first_round_assets = api_request("GET", f"/api/v1/assets?project={quote(PROJECT_PATH)}&target=work_item:{first_round['id']}")
     assert first_round_assets["total"] >= 1, first_round_assets
     DELETED_TASK_IDS.update([dispatch_id, *(child["id"] for child in api_request("GET", f"/api/v1/pipelines/{dispatch_id}")["children"])])

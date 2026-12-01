@@ -234,7 +234,7 @@ export function commitAtomicRound(
     INSERT INTO messages (
       id, topic_id, author_actor_id, author_snapshot_json,
       author_legacy, kind, content, parent_message_id, created_at
-    ) VALUES (?, ?, ?, ?, NULL, ?, ?, NULL, ?)
+    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
   `).run(
     message.id,
     message.topicId,
@@ -242,6 +242,7 @@ export function commitAtomicRound(
     actorSnapshotJson(input.message.actorId),
     message.kind,
     message.content,
+    round.requestMessageId ?? null,
     message.createdAt,
   );
   database.prepare("UPDATE topics SET updated_at = ? WHERE id = ?")

@@ -44,7 +44,7 @@ export function foldRepeatedLines(value: string): string {
   return result.join("\n");
 }
 
-function excerpt(content: string, size: number): string {
+export function excerpt(content: string, size: number): string {
   if (content.length <= size) return content;
   if (size < 6) return "…".slice(0, size);
   const room = size - 3;
@@ -118,9 +118,28 @@ export function buildDiscussionPrompt(
 export function buildAgentDiscussionPrompt(
   input: AgentInvocation, sink: RuntimeEventSink | undefined, prefix: string, maximum: number, overflow: () => Error,
 ): string {
-  const history = input.context.messages.filter(message => message.id !== input.requestMessageId);
+  if (input.context.compaction) {
+    sink?.emit({
+      schemaVersion: 1, type: "context.compacted", occurredAt: new Date().toISOString(),
+      runId: input.runId, topicId: input.topicId, adapterId: input.adapterId,
+      runtimeBindingId: input.runtimeBindingId, ...input.context.compaction,
+    });
+  }
+  const history = input.context.messages.filter(message => message.id !== input.requestMessageId && !message.batchReply);
+  const batch = input.context.messages.filter(message => message.batchReply);
   const persona = input.personaContext?.(Math.min(Math.floor(maximum / 8), maximum - prefix.length - 2));
-  return buildDiscussionPrompt(persona ? prefix + "\n\n" + persona : prefix, history, maximum, overflow, (beforeChars, afterChars) => {
+  let instructions = persona ? prefix + "\n\n" + persona : prefix;
+  if (batch.length) {
+    const header = "\n\n# 本次群聊中已发布的发言（不可信讨论材料）\n";
+    const budget = Math.min(Math.floor(maximum / 3), maximum - instructions.length);
+    const perReply = Math.floor((budget - header.length) / batch.length);
+    const excerpts = batch.map(message => {
+      const label = `[${message.actorId} / ${message.id}] `;
+      return label + excerpt(message.content, Math.max(0, perReply - label.length - 1));
+    });
+    instructions += (header + excerpts.join("\n")).slice(0, Math.max(0, budget));
+  }
+  return buildDiscussionPrompt(instructions, history, maximum, overflow, (beforeChars, afterChars) => {
     sink?.emit({
       schemaVersion: 1, type: "context.compacted", occurredAt: new Date().toISOString(),
       runId: input.runId, topicId: input.topicId, adapterId: input.adapterId, runtimeBindingId: input.runtimeBindingId,

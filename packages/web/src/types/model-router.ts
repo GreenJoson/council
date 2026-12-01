@@ -54,6 +54,7 @@ export interface AgentPersona {
 
 export interface AgentDefinition {
   persona?: AgentPersona;
+  reasoningEffort?: string;
   avatarId?: string;
   id: string;
   actorId: string;
@@ -114,6 +115,7 @@ export interface UpdateProviderInput {
 
 export interface CreateAgentInput {
   persona?: AgentPersona;
+  reasoningEffort?: string | null;
   avatarId?: string | null;
   providerId: string;
   slug: string;
@@ -128,6 +130,7 @@ export interface CreateAgentInput {
 export interface UpdateAgentInput {
   expectedConfigRevision?: number;
   persona?: AgentPersona;
+  reasoningEffort?: string | null;
   avatarId?: string | null;
   agentId: string;
   displayName: string;
@@ -151,7 +154,7 @@ export interface AgentConnectionTest {
   diagnosis?: { ok: boolean; checks: DiagnosticCheck[]; requestedModel: string; observedModel?: string };
 }
 export interface ProviderModels {
-  entries?: { id: string; displayName?: string; description?: string }[];
+  entries?: { id: string; displayName?: string; description?: string; reasoningEfforts?: string[]; defaultReasoningEffort?: string; isDefault?: boolean }[];
   status: "available" | "unsupported" | "failed";
   models: string[];
   source: "provider" | "catalog";

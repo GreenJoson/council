@@ -61,6 +61,7 @@ type CodexRuntimeConfig = Pick<
 >;
 
 export interface CodexRuntimeInput {
+  reasoningEffort?: string;
   prompt: string;
   cwd: string;
   sessionId?: string;
@@ -543,6 +544,7 @@ export class CodexRuntime {
       // 再提交最终正文，形成同轮双写。Codex CLI 0.149.1 的此开关保留 CODEX_HOME
       // 认证，但完全跳过用户 config.toml，新会话与 resume 都必须带上。
       args.push("--ignore-user-config");
+      if (input.reasoningEffort) args.push("--config", `model_reasoning_effort=${JSON.stringify(input.reasoningEffort)}`);
       // 用户配置已整体跳过；团队 Lead 需要的 Council MCP 以 --config 覆盖逐项注入。
       args.push(...codexMcpConfigArgs(input.mcpServers));
       args.push(

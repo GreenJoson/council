@@ -83,6 +83,7 @@ export interface CouncilConfig {
   codexHome?: string;
   kimiAcpCommand: string;
   antigravityCommand?: string;
+  deepseekHarnessCommand?: string;
   geminiAcpCommand: string;
   grokAcpCommand: string;
   codexAcpCommand: string;

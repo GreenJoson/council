@@ -10,6 +10,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { discussionGroup, configureDiscussionMember, compactDiscussion } from "council-orchestrator";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { CouncilConflictError } from "./errors.js";
@@ -561,6 +562,20 @@ export class CouncilDatabase {
   }
 
   /** 圆桌运行度量；SQL 细节在 orchestration/cycle-metrics.ts，这里只借出连接。 */
+  discussionGroup(topic: string) {
+    this.getTopic(topic);
+    return discussionGroup(this.#database, topic);
+  }
+
+  updateDiscussionMember(topic: string, agent: string, patch: { member?: boolean; threshold?: number; compact?: boolean }) {
+    return this.#transaction(() => {
+      configureDiscussionMember(this.#database, topic, agent, patch);
+      if (patch.compact) compactDiscussion(this.#database, topic, agent, true);
+      this.#database.prepare("UPDATE council_meta SET value=value+1 WHERE key IN ('revision','orchestration_revision')").run();
+      return discussionGroup(this.#database, topic);
+    });
+  }
+
   getCycleMetrics(): CycleMetrics {
     return computeCycleMetrics(this.#database);
   }

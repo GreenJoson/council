@@ -253,6 +253,7 @@ test("ACP Provider 目录按 Agent 品牌声明通用 RuntimeDefinition", async 
         ["gemini-cli-acp", "gemini-cli", "brand-gemini"],
         ["grok-build-acp", "grok-build", "brand-grok"],
         ["kimi-code", "kimi-code", "brand-kimi"],
+        ["deepseek-harness", "deepseek-harness", "brand-deepseek"],
       ],
     );
   } finally {

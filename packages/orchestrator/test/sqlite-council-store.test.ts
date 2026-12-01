@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
+  DISCUSSION_GROUP_SCHEMA_SQL,
   DISCUSSION_CYCLE_SCHEMA_SQL,
   InvalidRunStateError,
   readActiveDiscussionCycle,
@@ -150,6 +151,7 @@ function createBaseDatabase(databasePath: string): void {
     `);
     database.exec(ORCHESTRATION_SCHEMA_SQL);
     database.exec(RUNTIME_BINDING_SCHEMA_SQL);
+    database.exec(DISCUSSION_GROUP_SCHEMA_SQL);
     database.exec(DISCUSSION_CYCLE_SCHEMA_SQL);
     database.exec(`
       ALTER TABLE discussion_cycles ADD COLUMN

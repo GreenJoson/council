@@ -239,6 +239,7 @@ def verify_compact_run_history(page) -> None:
 
 
 def verify_cycle_mode_layout(page) -> None:
+    page.get_by_text("结构化圆桌", exact=True).click()
     scope = page.locator(".cycle-review-scope")
     assert scope.get_by_role("radio").count() == 3
     title = scope.get_by_text("Commit", exact=True)

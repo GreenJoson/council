@@ -408,6 +408,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CouncilConfig 
       env.COUNCIL_KIMI_ACP_COMMAND?.trim()
       || env.COUNCIL_KIMI_COMMAND?.trim()
       || DEFAULT_KIMI_ACP_COMMAND,
+    deepseekHarnessCommand: env.COUNCIL_DEEPSEEK_HARNESS_COMMAND?.trim() || "dsh",
     antigravityCommand: env.COUNCIL_ANTIGRAVITY_COMMAND?.trim() || "agy",
     geminiAcpCommand:
       env.COUNCIL_GEMINI_ACP_COMMAND?.trim() || DEFAULT_GEMINI_ACP_COMMAND,

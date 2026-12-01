@@ -28,3 +28,5 @@ export {
 export * from "./sqlite/sqlite-council-store.js";
 export type * from "./ports.js";
 export type * from "./types.js";
+
+export { DISCUSSION_GROUP_SCHEMA_SQL, discussionGroup, configureDiscussionMember, compactDiscussion } from "./sqlite/discussion-group.js";

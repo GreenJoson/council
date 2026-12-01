@@ -18,13 +18,22 @@ function object(value: unknown): Frame {
 function failure(diagnosticCode: string): Error {
   return Object.assign(new Error("读取运行时模型列表失败。"), { diagnosticCode });
 }
-function values(list: unknown, key: string): DiscoveredModel[] {
+function values(list: unknown, key: string, configDefaultModel?: string, modelIdPattern?: RegExp): DiscoveredModel[] {
   if (!Array.isArray(list)) throw failure("models_unsupported");
   return list.flatMap(item => {
     const row = object(item);
     const id = row[key];
-    if (typeof id !== "string" || id.length > 200 || !/^[A-Za-z0-9][A-Za-z0-9._:/,+@-]*(?:\[1m\])?$/u.test(id)) return [];
-    return [discoveredModel(id, row.displayName ?? row.name ?? row.label, row.description)];
+    if (typeof id !== "string" || id.length > 200 || !(modelIdPattern ?? /^[A-Za-z0-9][A-Za-z0-9._:/,+@-]*(?:\[1m\])?$/u).test(id)) return [];
+    const model = discoveredModel(id, row.displayName ?? row.name ?? row.label, row.description);
+    if (key === "model" && Array.isArray(row.supportedReasoningEfforts)) {
+      model.reasoningEfforts = row.supportedReasoningEfforts.map(item => object(item).reasoningEffort)
+        .filter((level): level is string => typeof level === "string" && /^[a-z][a-z0-9_-]{0,31}$/u.test(level));
+      if (typeof row.defaultReasoningEffort === "string" && model.reasoningEfforts.includes(row.defaultReasoningEffort)) {
+        model.defaultReasoningEffort = row.defaultReasoningEffort;
+      }
+      model.isDefault = configDefaultModel ? id === configDefaultModel : row.isDefault === true;
+    }
+    return [model];
   });
 }
 
@@ -36,7 +45,7 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
     const args = acp ? acp.buildLaunchArgs({ cwd, model: "" }) : claude
       ? [...config.claudeArgs, "--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
       : [...config.codexArgs, "app-server"];
-    const child = spawn(command, args, { cwd, detached: IS_POSIX, stdio: "pipe" });
+    const child = spawn(command, args, { cwd, detached: IS_POSIX, env: { ...process.env, ...acp?.launchEnvironment?.() }, stdio: "pipe" });
     const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     const iterator = lines[Symbol.asyncIterator]();
@@ -94,7 +103,7 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
         const selector = Array.isArray(session.configOptions) && session.configOptions.map(object)
           .find(item => item.type === "select" && (item.category === "model" || item.id === "model"));
         if (selector && Array.isArray(selector.options)) {
-          return values(selector.options.flatMap(item => Array.isArray(object(item).options) ? object(item).options : [item]), "value");
+          return values(selector.options.flatMap(item => Array.isArray(object(item).options) ? object(item).options : [item]), "value", undefined, acp.modelIdPattern);
         }
         return values(object(session.models).availableModels, "modelId");
       }
@@ -105,7 +114,7 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
       let cursor: string | undefined;
       do {
         const page = await request("model/list", cursor ? { cursor } : {});
-        models.push(...values(page.data, "model"));
+        models.push(...values(page.data, "model", config.codexModel));
         cursor = typeof page.nextCursor === "string" && page.nextCursor || undefined;
         if (cursor && seen.has(cursor)) throw failure("invalid_response");
         if (cursor) seen.add(cursor);

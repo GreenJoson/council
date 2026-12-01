@@ -66,6 +66,7 @@ import type { AgentPersona } from "./agent-persona.js";
 
 export interface AgentDefinition {
   persona?: AgentPersona;
+  reasoningEffort?: string;
   avatarId?: string;
   id: string;
   actorId: string;
@@ -114,6 +115,7 @@ interface ProviderRow {
 
 interface AgentRow {
   persona_json: string | null;
+  reasoning_effort: string | null;
   avatar_id: string | null;
   id: string;
   actor_id: string;
@@ -171,6 +173,7 @@ function agentFromRow(row: AgentRow): AgentDefinition {
     id: row.id,
     actorId: row.actor_id,
     ...(row.persona_json ? { persona: JSON.parse(row.persona_json) as AgentPersona } : {}),
+    ...(row.reasoning_effort ? { reasoningEffort: row.reasoning_effort } : {}),
     ...(row.avatar_id ? { avatarId: row.avatar_id } : {}),
     providerId: row.provider_id,
     slug: row.slug,
@@ -410,6 +413,7 @@ export class ModelRouterStore {
 
   createAgent(input: {
     persona?: AgentPersona;
+    reasoningEffort?: string | null;
     avatarId?: string | null;
     id: string;
     actorId: string;
@@ -456,8 +460,8 @@ export class ModelRouterStore {
         INSERT INTO agent_definitions (
           id, actor_id, provider_id, slug, display_name, model,
           mention_alias, enabled, config_revision, deleted_at, created_at, updated_at,
-          permission_profile, execution_role, avatar_id, persona_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?)
+          permission_profile, execution_role, avatar_id, persona_json, reasoning_effort
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         input.actorId,
@@ -473,6 +477,7 @@ export class ModelRouterStore {
         input.executionRole,
         input.avatarId ?? null,
         JSON.stringify(input.persona) ?? null,
+        input.reasoningEffort ?? null,
       );
       if (input.persona?.nightly) resetMemoryCheckpoint(this.#database, input.id, input.now);
       this.#database.exec("COMMIT;");
@@ -503,6 +508,7 @@ export class ModelRouterStore {
 
   updateAgent(input: {
     persona?: AgentPersona;
+    reasoningEffort?: string | null;
     avatarId: string | null;
     id: string;
     displayName: string;
@@ -535,7 +541,7 @@ export class ModelRouterStore {
       if (lockedIdentity) {
         this.#database.prepare(`
           UPDATE agent_definitions
-          SET display_name = ?, model = ?, enabled = ?, permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?,
+          SET display_name = ?, model = ?, enabled = ?, permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?, reasoning_effort = ?,
               config_revision = config_revision + 1, updated_at = ?
           WHERE id = ? AND actor_id = ? AND deleted_at IS NULL
         `).run(
@@ -546,6 +552,7 @@ export class ModelRouterStore {
           input.executionRole,
           input.avatarId,
           JSON.stringify(input.persona) ?? null,
+          input.reasoningEffort ?? null,
           input.now,
           input.id,
           current.actorId,
@@ -584,7 +591,7 @@ export class ModelRouterStore {
       this.#database.prepare(`
         UPDATE agent_definitions
         SET display_name = ?, model = ?, mention_alias = ?, enabled = ?,
-            permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?,
+            permission_profile = ?, execution_role = ?, avatar_id = ?, persona_json = ?, reasoning_effort = ?,
             config_revision = config_revision + 1, updated_at = ?
         WHERE id = ? AND deleted_at IS NULL
       `).run(
@@ -596,6 +603,7 @@ export class ModelRouterStore {
         input.executionRole,
         input.avatarId,
         JSON.stringify(input.persona) ?? null,
+        input.reasoningEffort ?? null,
         input.now,
         input.id,
       );

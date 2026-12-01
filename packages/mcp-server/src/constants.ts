@@ -68,6 +68,7 @@ export const ASSET_SNIFFABLE_MIMES = [
 export const MAX_TITLE_CHARS = 200;
 export const MAX_ID_CHARS = 250;
 export const MAX_QUESTION_CHARS = 12_000;
+export const MAX_HUMAN_MESSAGE_CHARS = 300_000;
 export const MAX_MESSAGE_CHARS = 30_000;
 export const MAX_INSTRUCTION_CHARS = 8_000;
 export const MAX_CONSTRAINT_COUNT = 50;

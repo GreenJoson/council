@@ -42,7 +42,7 @@ import type {
   UpdateProviderInput,
 } from "../model-router-service.js";
 import type { AgentDefinition, ModelRouterStore } from "../model-router-store.js";
-import { foldRepeatedLines } from "../discussion-context.js";
+import { excerpt, foldRepeatedLines } from "../discussion-context.js";
 import { MAX_INSTRUCTION_CHARS, MAX_MESSAGE_CHARS } from "../constants.js";
 import { CouncilNotFoundError, CouncilValidationError } from "../errors.js";
 import { logger } from "../logger.js";
@@ -359,7 +359,8 @@ export class CouncilProductService {
       });
       const baseInstruction = round.requestMessageId
         ? withTrustedGitCommitTargets(
-            round.instruction.length > MAX_INSTRUCTION_CHARS ? foldRepeatedLines(round.instruction) : round.instruction,
+            round.instruction.length > MAX_INSTRUCTION_CHARS
+              ? excerpt(foldRepeatedLines(round.instruction), MAX_INSTRUCTION_CHARS) : round.instruction,
             this.#store.readTopicProposalSeed(topicId)?.commitTargets ?? [],
           )
         : round.instruction;
@@ -375,11 +376,15 @@ export class CouncilProductService {
         runtimeBindingId: binding.id,
       });
     }
+    // 一条用户消息点名的每个成员都应回答一次。结构化圆桌沿用自己的轮数预算。
+    const requestId = plan[0]?.requestMessageId;
+    const sharedRequest = requestId && plan.every(round => round.requestMessageId === requestId && !round.blind)
+      && new Set(plan.map(round => round.adapterId)).size === plan.length;
     return await this.#orchestrator.createRun({
       topicId,
       plan: rounds,
       policy: {
-        maxRounds: this.#config.orchestrationDefaultMaxRounds,
+        maxRounds: sharedRequest ? rounds.length : this.#config.orchestrationDefaultMaxRounds,
         allowedAgents: this.#registry.adapterIds(),
         agentIdleTimeoutMs: this.#config.orchestrationDefaultAgentIdleTimeoutMs,
         agentTimeoutMs: this.#config.orchestrationDefaultAgentTimeoutMs,

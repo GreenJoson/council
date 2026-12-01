@@ -23,6 +23,7 @@ export interface CodexAgentAdapterOptions {
   adapterId?: string;
   maxContextChars: number;
   model?: string;
+  getReasoningEffort?: () => string | undefined;
   getModel?: () => string | undefined;
 }
 
@@ -127,6 +128,7 @@ export class CodexAgentAdapter implements AgentAdapter {
     try {
       const model = this.options.getModel?.() ?? this.options.model;
       const response = await this.runtime.generate({
+        reasoningEffort: this.options.getReasoningEffort?.(),
         prompt,
         cwd,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),

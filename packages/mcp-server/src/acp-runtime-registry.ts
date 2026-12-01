@@ -24,6 +24,10 @@ export interface AcpRuntimeDefinition {
   versionArgs: readonly string[];
   modelSelection: "launch-args" | "session-config";
   requiredSessionMode?: string;
+  modelIdPattern?: RegExp;
+  /** 部分 ACP 只用 title 传工具名，以已知工具名映射标准种类。 */
+  toolKindsByTitle?: Readonly<Record<string, string>>;
+  launchEnvironment?: (apiKey?: string, workspaceWrite?: boolean) => NodeJS.ProcessEnv;
   buildLaunchArgs(context: AcpLaunchContext): string[];
   /** Runtime 声明能力；实际授权必须再与 Council policy 取交集。 */
   declaredCapabilities: readonly RuntimeCapabilityKey[];
@@ -124,6 +128,23 @@ export function createProductionAcpRuntimeRegistry(
   config: CouncilConfig,
 ): AcpRuntimeRegistry {
   return new AcpRuntimeRegistry([
+    {
+      id: "deepseek-harness",
+      displayName: "DeepSeek Harness",
+      agentCommand: config.deepseekHarnessCommand ?? "dsh",
+      versionArgs: ["--version"],
+      modelSelection: "session-config",
+      // Harness 通过 ACP 返回 [provider, model] 的 JSON 字符串；按原值选择，不拼接到命令。
+      modelIdPattern: /^\["[a-zA-Z0-9._-]+","[a-zA-Z0-9._:/-]+"\]$/u,
+      buildLaunchArgs: () => ["--profile", "acp"],
+      toolKindsByTitle: { read: "read", grep: "search", glob: "search", ls: "search", write: "edit", edit: "edit", bash: "execute" },
+      launchEnvironment: (apiKey, workspaceWrite) => ({
+        DSH_PERMISSION_MODE: workspaceWrite ? "workspace-write" : "read-only",
+        ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
+      }),
+      declaredCapabilities: ["text", "repository_read", "repository_write", "shell_write", "session_resume"],
+      limitationWhenUnavailable: "请检查 DeepSeek Harness 的 dsh 命令及 Provider 凭据。",
+    },
     {
       id: "kimi-code",
       displayName: "Kimi Code",

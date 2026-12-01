@@ -5,7 +5,7 @@
  * @pos    将用户可见结论发布到共享 Council 时间线，并承接消息卡片发起的引用回复；
  *         图片以 `![说明](council-asset:<id>)` 插在光标处，字节只进 Council 资产库；
  *         草稿以 "@claude"/"@codex" 开头时额外把发布翻译成一次自动 run；连写多个召唤（如 "@claude @codex"）
- *         时同一个问题交给每位 Agent 各答一轮、答题时互相看不到（同题盲答）
+ *         时各答一轮，后面的成员可见本批次已有回复
  *         （召唤解析见 data/mention-parser.ts，冲突判断复用 AutoRoundsPanel 的
  *         getCreateRunBlockedReason，保持与自动轮次面板同一套互斥规则）；
  *         人工发言直接存为 note，普通 @ 回复由 Agent 随正文标记类型。
@@ -47,7 +47,7 @@ export interface QuoteSeed {
 /**
  * @claude/@codex 召唤成功时随 onPublish 一起交给调用方的补充信息。
  * responseKind 仅供互评等指定轮次使用，普通召唤由 Agent 标记自己的回复。
- * adapterIds 有两个及以上时是同题盲答：每位 Agent 各答一轮，答题时看不到彼此这次的回答。
+ * adapterIds 指定发言顺序。每位成员可见前面成员的公开回复。
  */
 export interface MentionPublishRequest {
   adapterIds: string[];
@@ -162,7 +162,11 @@ export function Composer({
     );
   }, [isMentionMenuOpen, mentionQuery, mentionAdapters]);
 
-  const mention = useMemo(() => parseMentions(content, mentionAdapters), [content, mentionAdapters]);
+  const explicitMention = useMemo(() => parseMentions(content, mentionAdapters), [content, mentionAdapters]);
+  const members = orchestration?.activeTopicId === topicId ? orchestration.discussionGroup?.filter(row => row.member) : [];
+  const mention = explicitMention ?? (allowAgentCalls && content.trim() && members?.length && !hasMentionAttempt(content)
+    ? { adapterIds: members.map(row => row.agentId), instruction: content.trim() } : null);
+  const missingMember = mention?.adapterIds.some(id => !mentionAdapters.some(adapter => adapter.id === id));
   const mentionTargets = mention
     ? mention.adapterIds.flatMap((id) => mentionAdapters.filter((adapter) => adapter.id === id))
     : [];
@@ -174,7 +178,9 @@ export function Composer({
     | { kind: "blocked"; reason: string };
 
   let mentionStatus: MentionStatus = { kind: "none" };
-  if (mention && mentionTargets.length > 0) {
+  if (missingMember) {
+    mentionStatus = { kind: "blocked", reason: t("群成员不可用，请调整成员或点名可用的 Agent。") };
+  } else if (mention && mentionTargets.length > 0) {
     if (!allowAgentCalls) {
       mentionStatus = {
         kind: "blocked",
@@ -556,7 +562,7 @@ export function Composer({
         <p className="composer-mention-hint">
           <Bot size={13} />
           {mentionStatus.adapters.length > 1
-            ? t("{agents} 将各自独立回答", { agents: mentionStatus.agents })
+            ? t("{agents} 将依次回答", { agents: mentionStatus.agents })
             : t("{agent} 将回复这条消息", { agent: mentionStatus.agents })}
         </p>
       ) : null}

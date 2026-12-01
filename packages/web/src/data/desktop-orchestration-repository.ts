@@ -147,6 +147,10 @@ export class DesktopOrchestrationRepository implements OrchestrationRepository {
     return delegate.selectTopic(normalizedTopicId);
   }
 
+  async updateDiscussionMember(...args: Parameters<OrchestrationRepository["updateDiscussionMember"]>) {
+    return (await this.#requireLive()).updateDiscussionMember(...args);
+  }
+
   async getRun(runId: string): Promise<OrchestrationRun> {
     return (await this.#requireLive()).getRun(runId);
   }

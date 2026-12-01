@@ -4,6 +4,7 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `schema-v23-migration.ts` | 迁移步骤 | 保存 Agent 推理强度、议题成员和每位成员的压缩状态 |
 | `discussion-context.ts` | 议题上下文 | 将近期原文与带出处的旧消息摘录装入字符预算，记录历史压缩前后的字符数 |
 | `native-runtime-progress.ts` | 协议边界 | 原生 CLI 会话、回合、工具计数白名单与结构化失败分类 |
 | `schema-v17-migration.ts` | 迁移步骤 | 追加私有委派检查点，保留旧记录 |

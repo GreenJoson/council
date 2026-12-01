@@ -69,6 +69,7 @@ function providerProtocolLabel(protocol: ProviderCatalogEntry["protocol"]): stri
 function agentDraft(agent: AgentDefinition): AgentDefinitionDraft {
   return {
     displayName: agent.displayName,
+    reasoningEffort: agent.reasoningEffort,
     avatarId: agent.avatarId,
     persona: agent.persona,
     slug: agent.slug,
@@ -125,6 +126,7 @@ function findBrand(snapshot: ModelRouterSnapshot, provider: ProviderProfile | un
 
 function sameAgentDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
   return JSON.stringify(agent.persona) === JSON.stringify(draft.persona) && agent.avatarId === draft.avatarId && agent.displayName === draft.displayName
+    && agent.reasoningEffort === draft.reasoningEffort
     && agent.model === draft.model
     && agent.mentionAlias === draft.mentionAlias
     && agent.enabled === draft.enabled
@@ -335,6 +337,7 @@ export function ModelRouterDialog({
             avatarId: agentForm.avatarId,
             displayName: agentForm.displayName,
             persona: agentForm.persona,
+            reasoningEffort: agentForm.reasoningEffort ?? null,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
             enabled: agentForm.enabled,
@@ -347,6 +350,7 @@ export function ModelRouterDialog({
             ...(selectedAgent?.avatarId !== agentForm.avatarId ? { avatarId: agentForm.avatarId ?? null } : {}),
             displayName: agentForm.displayName,
             persona: agentForm.persona,
+            reasoningEffort: agentForm.reasoningEffort ?? null,
             model: agentForm.model,
             mentionAlias: agentForm.mentionAlias,
             enabled: agentForm.enabled,

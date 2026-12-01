@@ -211,6 +211,16 @@ const MOCK_MODEL_ROUTER: ModelRouterSnapshot = {
       modelCandidates: ["kimi-code/k3", "kimi-code/k3-256k"],
     },
     {
+      templateId: "deepseek-harness",
+      slug: "deepseek-harness",
+      displayName: "DeepSeek Harness (CLI)",
+      protocol: "acp",
+      runtimeDefinitionId: "deepseek-harness",
+      requiresApiKey: true,
+      brandAssetId: "brand-deepseek",
+      modelCandidates: [],
+    },
+    {
       templateId: "antigravity",
       slug: "antigravity",
       displayName: "Google Antigravity",
@@ -297,9 +307,26 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
     return cloneSnapshot(this.#snapshot);
   }
 
+  #groups = new Map<string, import("../types/orchestration").DiscussionGroupMember[]>();
+  async updateDiscussionMember(topicId: string, agentId: string, patch: import("../types/orchestration").GroupPatch) {
+    const rows = this.#groups.get(topicId) ?? [];
+    const row = rows.find(r => r.agentId === agentId);
+    if (!row) throw new Error("找不到群成员");
+    if (patch.member !== undefined && row.member !== patch.member) {
+      row.member = patch.member;
+      rows.push(...rows.splice(rows.indexOf(row), 1));
+    }
+    if (patch.threshold !== undefined) row.threshold = patch.threshold;
+    if (patch.compact) { row.pending = 0; row.compactedAt = new Date().toISOString(); }
+    if (this.#snapshot.activeTopicId === topicId) await this.selectTopic(topicId);
+  }
   async selectTopic(topicId: string): Promise<OrchestrationSnapshot> {
     await waitForMock();
     this.#snapshot.activeTopicId = topicId;
+    const rows = this.#groups.get(topicId) ?? (this.#snapshot.capabilities?.adapters ?? []).map(a => ({
+      agentId:a.id,member:false,threshold:300000,pending:0,compactedAt:null }));
+    this.#groups.set(topicId,rows);
+    this.#snapshot.discussionGroup = [...rows].sort((a,b)=>Number(b.member)-Number(a.member));
     this.#snapshot.runs = this.#runs.filter((run) => run.topicId === topicId);
     this.#snapshot.runtimeBindings = this.#bindings.filter(
       (binding) => binding.topicId === topicId,
@@ -655,6 +682,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
       displayName: input.displayName,
       model: input.model,
       mentionAlias: input.mentionAlias,
+      reasoningEffort: input.reasoningEffort ?? undefined,
       avatarId: input.avatarId ?? undefined,
       persona: input.persona,
       enabled: input.enabled,
@@ -678,6 +706,7 @@ export class MockOrchestrationRepository implements OrchestrationRepository {
     }
     agent.displayName = input.displayName;
     if (input.persona !== undefined) agent.persona = structuredClone(input.persona);
+    if (input.reasoningEffort !== undefined) agent.reasoningEffort = input.reasoningEffort ?? undefined;
     if (input.avatarId !== undefined) agent.avatarId = input.avatarId ?? undefined;
     agent.model = input.model;
     agent.mentionAlias = input.mentionAlias;

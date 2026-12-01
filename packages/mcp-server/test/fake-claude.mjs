@@ -38,7 +38,7 @@ if (args[0] === "app-server") {
   createInterface({ input: process.stdin }).on("line", line => {
     const frame = JSON.parse(line);
     if (frame.id !== undefined) process.stdout.write(JSON.stringify({ id: frame.id, result: frame.method === "model/list"
-      ? { data: [{ model: "gpt-test" }], nextCursor: null } : {} }) + "\n");
+      ? { data: [{ model: "gpt-test", isDefault: true, defaultReasoningEffort: "low", supportedReasoningEfforts: ["low", "high", "xhigh"].map(reasoningEffort => ({ reasoningEffort })) }], nextCursor: null } : {} }) + "\n");
   });
 }
 
@@ -81,6 +81,17 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", () => {
   if (args[0] === "exec" && args[args.indexOf("--enable") + 1] === "image_generation") {
     fakeImageGeneration(prompt);
+    return;
+  }
+  if (args[0] === "exec" && prompt.includes("LONG_INPUT_TAIL")) {
+    if (prompt.length >= 20000 || !prompt.includes("KEEP_ORIGINAL_DECISION")) {
+      process.stderr.write("长消息未按预算保留议题约束");
+      process.exitCode = 2;
+      return;
+    }
+    writeFileSync(optionValue("--output-last-message"), "长消息已验证。");
+    process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "88ed7dfa-3d37-48e0-8bdb-5054f0ba7812" }) + "\n");
+    process.stdout.write(JSON.stringify({ type: "turn.completed" }) + "\n");
     return;
   }
   if (prompt.includes("COUNCIL_DISCUSSION_COMPACT") && args.includes("--print")) {

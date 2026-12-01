@@ -4,6 +4,7 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `discussion-group.ts` | 议题群聊 | 保存成员顺序、计算每位 Agent 的待压缩字符数、生成可追溯的共享历史摘录 |
 | `schema.ts` | 结构契约 | 导出运行、批准、双 lease、RuntimeBinding、议题级请求账本、DiscussionCycle/BlockingQuestion 收敛容器、活动 session 唯一索引与 revision DDL，并验证 canonical schema |
 | `run-codec.ts` | 安全边界 | 严格解码含 RuntimeBinding 冻结引用的 v4 运行快照（轮次可带同题盲答标记 `blind: true`），并兼容旧快照 |
 | `runtime-binding-codec.ts` | 安全边界 | 严格解码逻辑绑定、公开游标、session 状态与关闭原因 |

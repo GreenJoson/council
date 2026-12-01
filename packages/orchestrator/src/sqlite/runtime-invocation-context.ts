@@ -16,6 +16,7 @@ import type {
   RuntimeBindingCursor,
   RuntimeBindingInvocationContext,
 } from "../types.js";
+import { compactDiscussion, configureDiscussionMember } from "./discussion-group.js";
 import { assertActorId, assertMessageKind } from "./run-codec.js";
 import type { RuntimeBindingRepository } from "./runtime-binding-repository.js";
 
@@ -120,23 +121,35 @@ export async function loadRuntimeBindingInvocationContext(
     }
   }
   const cursor = binding.sessionId && binding.transportKind !== "openai-sessionless" ? binding.cursor : undefined;
-  const topic = await getTopicContext(binding.topicId, cursor);
+  const isAfter = (at: string, id: string, point?: RuntimeBindingCursor) =>
+    !point || at > point.createdAt || (at === point.createdAt && id > point.messageId);
+  if (!blind) configureDiscussionMember(database, binding.topicId, binding.agentId, {});
+  const state = blind ? undefined : compactDiscussion(database, binding.topicId, binding.agentId, false);
+  const memoryCursor = state?.memory && isAfter(state.cursor_at, state.cursor_id, cursor)
+    ? { createdAt: state.cursor_at, messageId: state.cursor_id } : undefined;
+
+  // 在 SQLite 查询时就跳过已压缩的前缀，避免把大段原文再载入 Node 堆。
+  const lowerBound = memoryCursor ?? cursor;
+  const topic = await getTopicContext(binding.topicId, lowerBound);
   let page = topic.messages;
-  if (requestMessageId && !page.some(message => message.id === requestMessageId)) {
-    // 并发发帖可能把已冻结的问题挤出最近一页。按原消息定位，避免误答后来的一条。
-    const rows = database.prepare(`
-      SELECT id, topic_id, author_actor_id, kind, content, created_at FROM messages
-      WHERE topic_id = ? AND (created_at, id) <=
-        (SELECT created_at, id FROM messages WHERE topic_id = ? AND id = ?)
-      ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(binding.topicId, binding.topicId, requestMessageId, contextMessageLimit) as unknown as RuntimeMessageRow[];
-    page = decodeCouncilMessageRows(rows.reverse(), binding.topicId);
+  if (requestMessageId && !page.some(message => message.id === requestMessageId && message.actorId === "human")) {
+    const request = database.prepare(`SELECT created_at FROM messages
+      WHERE topic_id=? AND id=? AND author_actor_id='human'`).get(binding.topicId, requestMessageId);
+    if (!request || !isAfter(String(request.created_at), requestMessageId, cursor)) {
+      throw new InvalidRunStateError("当前请求必须是当前议题中尚未消费的 human 消息，拒绝重复或越序调用。");
+    }
+    // 本轮指令在建 Run 时已经按 ID 冻结；压缩点之外才需要补取问题附近的上下文。
+    if (isAfter(String(request.created_at), requestMessageId, lowerBound)) {
+      const rows = database.prepare(`SELECT id, topic_id, author_actor_id, kind, content, created_at FROM messages
+        WHERE topic_id=? AND (created_at,id)>(?,?) AND (created_at,id)<=(?,?)
+        ORDER BY created_at DESC,id DESC LIMIT ?`).all(binding.topicId, lowerBound?.createdAt ?? "",
+          lowerBound?.messageId ?? "", String(request.created_at), requestMessageId, contextMessageLimit) as unknown as RuntimeMessageRow[];
+      const anchored = decodeCouncilMessageRows(rows.reverse(), binding.topicId);
+      page = blind ? anchored : [...anchored, ...page.filter(m => isAfter(m.createdAt, m.id,
+        { createdAt: String(request.created_at), messageId: requestMessageId }))];
+    }
   }
-  const messages = page.filter(message => !cursor || message.createdAt > cursor.createdAt
-    || (message.createdAt === cursor.createdAt && message.id > cursor.messageId));
-  if (requestMessageId && !messages.some(message => message.id === requestMessageId && message.actorId === "human")) {
-    throw new InvalidRunStateError("当前请求必须是当前议题中尚未消费的 human 消息，拒绝重复或越序调用。");
-  }
+  const messages = page.filter(message => isAfter(message.createdAt, message.id, lowerBound));
   const first = messages[0];
   let hasOlder = false;
   if (first && messages.length === contextMessageLimit) {
@@ -150,7 +163,7 @@ export async function loadRuntimeBindingInvocationContext(
         AND (created_at, id) > (?, ?) AND (author_actor_id = 'human' OR kind IN ('synthesis', 'brief'))
       ORDER BY CASE WHEN kind IN ('brief','synthesis') THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ?
     `).all(DISCUSSION_MEMORY_EXCERPT_CHARS, excerptHead, -(DISCUSSION_MEMORY_EXCERPT_CHARS - excerptHead - 3),
-      binding.topicId, first.createdAt, first.id, cursor?.createdAt ?? "", cursor?.messageId ?? "",
+      binding.topicId, first.createdAt, first.id, lowerBound?.createdAt ?? "", lowerBound?.messageId ?? "",
       Math.max(1, Math.ceil(contextMessageLimit / 8))) as unknown as RuntimeMessageRow[];
     const older = decodeCouncilMessageRows(rows, binding.topicId).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     messages.unshift(...older.map(message => ({ ...message, memoryExcerpt: true as const })));
@@ -160,10 +173,27 @@ export async function loadRuntimeBindingInvocationContext(
       .get(binding.topicId, first.createdAt, first.id, cursor?.createdAt ?? "", cursor?.messageId ?? "", blind.since));
   }
   const { visible, consumedCursor } = withBlindFilter(messages, blind);
+  let shared = visible;
+  if (!blind) {
+    if (state?.memory && memoryCursor) {
+      shared = [{ id: "memory-" + state.cursor_id, actorId: "council", kind: "note", content: state.memory,
+        topicId: binding.topicId, createdAt: state.cursor_at, memoryExcerpt: true },
+        ...shared];
+    }
+    if (requestMessageId) {
+      const rows = database.prepare(`SELECT id,topic_id,author_actor_id,kind,created_at,content FROM messages
+        WHERE topic_id=? AND parent_message_id=? AND author_actor_id<>'human' ORDER BY created_at,id`)
+        .all(binding.topicId,requestMessageId) as unknown as RuntimeMessageRow[];
+      const batch = decodeCouncilMessageRows(rows,binding.topicId).map(message => ({ ...message,batchReply: true as const }));
+      const ids = new Set(batch.map(message => message.id));
+      shared = [...shared.filter(message => !ids.has(message.id)), ...batch];
+    }
+  }
+  const consumed = consumedCursor ?? memoryCursor;
   return {
     binding,
-    topic: { ...topic, messages: visible },
+    topic: { ...topic, messages: shared, ...(state?.compaction ? { compaction: state.compaction } : {}) },
     firstTurn: !cursor,
-    ...(consumedCursor && !hasOlder ? { consumedCursor } : {}),
+    ...(consumed && !hasOlder ? { consumedCursor: consumed } : {}),
   };
 }

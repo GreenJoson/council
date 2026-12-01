@@ -3755,3 +3755,11 @@ pre.fold-text-body {
   font-family: var(--font-mono);
   font-size: 12px;
 }
+
+.discussion-members { display: grid; gap: 10px; }
+.discussion-members h3 { margin: 0; }
+.discussion-member { display: grid; gap: 6px; padding-block: 10px; border-top: 1px solid var(--color-divider); }
+.discussion-member label, .discussion-member-actions { display: flex; align-items: center; gap: 8px; }
+.discussion-member progress { width: 100%; height: 6px; accent-color: var(--color-focus); }
+.discussion-member-actions { justify-content: space-between; flex-wrap: wrap; }
+.discussion-members small { color: var(--color-text-secondary); }

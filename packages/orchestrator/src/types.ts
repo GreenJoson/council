@@ -93,6 +93,7 @@ export interface CouncilPublicMessage {
   kind: MessageKind;
   content: string;
   memoryExcerpt?: true;
+  batchReply?: true;
   createdAt: string;
 }
 
@@ -103,6 +104,7 @@ export interface CouncilTopicContext {
   constraints: readonly string[];
   projectPath?: string;
   messages: readonly CouncilPublicMessage[];
+  compaction?: { beforeChars: number; afterChars: number };
 }
 
 export type RuntimeBindingStatus =

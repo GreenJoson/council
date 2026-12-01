@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { z } from "zod/v4";
 import type { Express } from "express";
 import { HttpError, sendSuccess } from "../responses.js";
 import {
@@ -26,6 +27,17 @@ import { parse, publicRuntimeBinding, type HttpRouteContext } from "./context.js
 export function registerOrchestrationRoutes(app: Express, context: HttpRouteContext): void {
   const { config, database, orchestration } = context;
 
+  app.get("/api/v1/topics/:topicId/discussion-group", (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    sendSuccess(response, database.discussionGroup(topicId));
+  });
+  app.put("/api/v1/topics/:topicId/discussion-group/:agentId", (request, response) => {
+    const { topicId, agentId } = parse(z.object({ topicId: z.string().min(1), agentId: z.string().min(1) }), request.params);
+    const patch = parse(z.object({ member: z.boolean().optional(), threshold: z.number().int().positive().safe().optional(),
+      compact: z.boolean().optional() }).strict(), request.body);
+    if (!database.discussionGroup(topicId).some(entry => entry.agentId === agentId)) throw new HttpError(404, "Agent 不存在。");
+    sendSuccess(response, database.updateDiscussionMember(topicId, agentId, patch));
+  });
   app.get("/api/v1/topics/:topicId/runtime-bindings", async (request, response) => {
     if (!orchestration) {
       throw new HttpError(503, "编排服务未启用。");
@@ -96,12 +108,12 @@ export function registerOrchestrationRoutes(app: Express, context: HttpRouteCont
     const body: unknown = request.body;
     const input = parse(createRunBodySchema, body);
     const plan = input.plan.map(round => {
-      if (round.instruction !== undefined) return { ...round, instruction: round.instruction };
-      const message = database.getMessage(round.requestMessageId!);
+      if (!round.requestMessageId) return { ...round, instruction: round.instruction! };
+      const message = database.getMessage(round.requestMessageId);
       if (message.topicId !== params.topicId || message.actorId !== "human") {
         throw new HttpError(400, "本轮指令只能引用当前议题中用户已发布的消息。");
       }
-      return { ...round, instruction: message.content };
+      return { ...round, instruction: round.instruction ?? message.content };
     });
     const run = await orchestration.createRun(params.topicId, plan, {
       confirmationBeforeCompletion: input.confirmationBeforeCompletion,

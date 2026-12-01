@@ -16,7 +16,7 @@ export function createModelRouterProbe(input: {
   remote: OpenAICompatibleModelClient;
   claudeModel?: string;
   codexModel?: string;
-  acp: (provider: ProviderProfile, cwd: string, model: string) => Promise<void>;
+  acp: (provider: ProviderProfile, cwd: string, model: string, apiKey?: string) => Promise<void>;
 }): ModelRouterConnectionTester {
   return async (agent, provider, apiKey) => {
     const requestedModel = agent.model || (provider.protocol === "codex-cli" ? input.codexModel : input.claudeModel) || "";
@@ -39,7 +39,7 @@ export function createModelRouterProbe(input: {
         const challenge = randomUUID();
         await writeFile(path.join(directory, "council-probe.txt"), challenge, { mode: 0o600 });
         stage = "model";
-        const result = await runtime.generate({ cwd: directory, model: requestedModel || undefined, permissionProfile: "read_only",
+        const result = await runtime.generate({ reasoningEffort: agent.reasoningEffort, cwd: directory, model: requestedModel || undefined, permissionProfile: "read_only",
           prompt: "COUNCIL_MODEL_PROBE：仅用只读工具读取当前目录 council-probe.txt，只回复文件中的完整文本。不要修改文件、联网或读取其他目录。" });
         add("model", "passed", "所选模型已返回响应。");
         if ("model" in result) report.observedModel = observedModel(result.model);
@@ -58,7 +58,7 @@ export function createModelRouterProbe(input: {
         add("tools", "unverified", "本次仅测试模型响应，未验证工具调用。");
       } else {
         directory = await mkdtemp(path.join(tmpdir(), "council-model-probe-"));
-        await input.acp(provider, directory, agent.model);
+        await input.acp(provider, directory, agent.model, apiKey);
         add("runtime", "passed", "ACP 会话握手成功。");
         add("model", "unverified", "ACP 握手不代表模型已完成实际生成。");
         add("tools", "unverified", "本次未验证 ACP 工具调用。");
