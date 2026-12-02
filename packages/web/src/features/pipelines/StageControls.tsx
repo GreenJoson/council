@@ -69,7 +69,7 @@ function BriefConfirm({ detail, busy, onConfirm }: { detail: PipelineDetail; bus
   );
 }
 
-function FinalSelect({ detail, assetRepository, busy, onSelect }: {
+export function FinalSelect({ detail, assetRepository, busy, onSelect }: {
   detail: PipelineDetail;
   assetRepository: AssetRepository;
   busy: boolean;

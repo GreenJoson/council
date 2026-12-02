@@ -13,6 +13,7 @@ export const WORKSPACE_VIEWS = [
   "tasks",
   "assets",
   "pipelines",
+  "workflows",
   "decisions",
   "architecture",
   "attention",
@@ -25,7 +26,8 @@ export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
  * id 可选：缺省时由各视图自行决定默认选中项（议题回落到默认选题逻辑）。
  */
 export type WorkspaceRoute =
-  | { view: "discussion"; topicId?: string }
+  | { view: "discussion"; topicId?: string; workflowId?: string; decisionId?: string }
+  | { view: "workflows" }
   | { view: "tasks"; taskId?: string }
   | { view: "assets"; assetId?: string }
   | { view: "pipelines"; pipelineId?: string }
@@ -54,13 +56,15 @@ function decodeSegment(segment: string | undefined): string | undefined {
 /** 解析 location.hash（带或不带前导 #）；任何无法识别的输入都回落到默认议题视图 */
 export function parseRoute(hash: string): WorkspaceRoute {
   const path = hash.replace(/^#/, "").replace(/^\/+/, "");
-  const [head = "", rawId] = path.split("/");
+  const [head = "", rawId, tab, rawRound] = path.split("/");
   if (!isWorkspaceView(head)) {
     return DEFAULT_ROUTE;
   }
   const id = decodeSegment(rawId);
   switch (head) {
     case "discussion":
+      if (id && tab === "decision" && decodeSegment(rawRound)) return {view:"discussion", topicId:id, decisionId:decodeSegment(rawRound)};
+      if (id && tab === "workflow") return {view: "discussion", topicId: id, workflowId: decodeSegment(rawRound) ?? ""};
       return id ? { view: "discussion", topicId: id } : { view: "discussion" };
     case "tasks":
       return id ? { view: "tasks", taskId: id } : { view: "tasks" };
@@ -75,6 +79,11 @@ export function parseRoute(hash: string): WorkspaceRoute {
 
 /** 生成带前导 # 的 hash；id 做 URI 编码，保证 parseRoute(buildHash(r)) 往返一致 */
 export function buildHash(route: WorkspaceRoute): string {
+  if (route.view === "discussion" && route.topicId && route.decisionId) return "#/discussion/" + encodeURIComponent(route.topicId) + "/decision/" + encodeURIComponent(route.decisionId);
+  if (route.view === "discussion" && route.topicId && route.workflowId !== undefined) {
+    const suffix = route.workflowId ? "/" + encodeURIComponent(route.workflowId) : "";
+    return "#/discussion/" + encodeURIComponent(route.topicId) + "/workflow" + suffix;
+  }
   const id = route.view === "discussion"
     ? route.topicId
     : route.view === "tasks"

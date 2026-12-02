@@ -40,7 +40,7 @@ const streamFilterOptions: { id: StreamFilter; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "topics", label: "议题" },
   { id: "tasks", label: "任务" },
-  { id: "pipelines", label: "流水线" },
+  { id: "pipelines", label: "工作流" },
 ];
 
 /** 「全部」模式下任务与流水线各只露出前几条，其余交给对应视图的完整列表。 */
@@ -202,7 +202,7 @@ export function ConversationList({
   );
 
   const activeFilter: StreamFilter =
-    route.view === "tasks" ? "tasks" : route.view === "pipelines" ? "pipelines" : localFilter;
+    route.view === "tasks" ? "tasks" : (route.view === "pipelines" || route.view === "workflows") ? "pipelines" : localFilter;
   const query = searchQuery.trim().toLowerCase();
   const matchedTasks = tasks.filter(task => matchesQuery(task.title, query))
     .map(task => ({ task, status: taskRowStatus(task, latestDelegations?.get(task.id)) }))
@@ -227,7 +227,7 @@ export function ConversationList({
   const visibleTasks = activeFilter === "tasks"
     ? matchedTasks
     : activeFilter === "all" ? matchedTasks.slice(0, STREAM_PREVIEW_LIMIT) : [];
-  const visiblePipelines = activeFilter === "pipelines"
+  const visiblePipelines = activeFilter === "pipelines" && route.view !== "workflows"
     ? matchedPipelines
     : activeFilter === "all" ? matchedPipelines.slice(0, STREAM_PREVIEW_LIMIT) : [];
   const isEmpty = (!showsTopics || topics.length === 0)
@@ -242,7 +242,7 @@ export function ConversationList({
       return;
     }
     if (id === "pipelines") {
-      onNavigate({ view: "pipelines" });
+      onNavigate({ view: "workflows" });
       return;
     }
     setLocalFilter(id);
@@ -386,6 +386,8 @@ export function ConversationList({
 
       <div className="topic-list-scroll">
         <div className="topic-list" role="list">
+          {route.view === "workflows" && <div role="listitem"><a className="stream-row" href={buildHash({view:"pipelines"})}>
+            <Workflow size={14}/><span>{t("素材流水线")} · {pipelines.length}</span></a></div>}
           {showsTopics
             ? rankedTopics.map(({ topic, job, rank }) => (
               <div role="listitem" key={`topic:${topic.id}`}>
@@ -467,7 +469,7 @@ export function ConversationList({
             </div>
           ) : null}
 
-          {isEmpty ? (
+          {isEmpty && route.view !== "workflows" ? (
             <div className="empty-topics">
               <SearchX size={24} />
               <p>{t(emptyLabel)}</p>

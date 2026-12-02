@@ -21,6 +21,12 @@ import { migrateCouncilSchema } from "../src/schema-migrator.js";
 function downgradeTaskTablesToV17(raw: DatabaseSync): void {
   raw.exec("ALTER TABLE agent_definitions DROP COLUMN avatar_id");
   raw.exec(`
+    ALTER TABLE agent_definitions DROP COLUMN persona_json;
+    ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
+    ALTER TABLE agent_definitions DROP COLUMN reasoning_effort;
+    DROP TABLE discussion_group_members;
+    DROP TABLE workflow_rounds;
+    DROP TABLE workflow_candidates;
     DROP TABLE task_workers;
     DROP TABLE task_teams;
     DROP TABLE asset_links;
@@ -141,6 +147,7 @@ test("待处理按项目聚合，审核不冒充验收，新委派取代历史�
     // SQL 触发器保护其他数据库客户端，不能只靠 HTTP 校验。
     const raw = new DatabaseSync(h.databasePath);
     try {
+      raw.prepare("UPDATE work_items SET delivery_json=? WHERE id=?").run(JSON.stringify({mode:"acceptance",target:"",prs:[]}), item.id);
       assert.throws(() => raw.prepare("UPDATE work_items SET status='completed', completed_at=?, updated_by_actor_id='codex', status_note='自行声明' WHERE id=?").run(input.now, item.id), /人工填写/u);
     } finally { raw.close(); }
     h.database.updateWorkItem({ topicId: topic.id, workItemId: item.id, expectedVersion: item.version, status: "completed", statusNote: "人工检查提交符合标准", updatedByAlias: "human" });

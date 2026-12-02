@@ -423,7 +423,8 @@ def wait_stage(page, stage_id: str, statuses: tuple[str, ...], timeout: int = 10
 
 def verify_pipeline_page(page) -> None:
     """P3 流水线：mock 预置三条（等人选 final / 图像失败 / 已完成），走通选定、恢复与新建确认 brief。"""
-    page.get_by_role("button", name="流水线", exact=True).click()
+    page.get_by_role("button", name="工作流", exact=True).click()
+    page.get_by_role("link", name="素材流水线", exact=True).click()
     page.wait_for_function("location.hash === '#/pipelines'")
     page.get_by_role("heading", name="流水线", exact=True).wait_for()
     for group, goal in (("waiting", "结算页改版视觉稿"), ("failed", "会员权益页概念图"), ("done", "像素风道具图标包")):

@@ -16,3 +16,5 @@
 | `orchestration-routes.ts` | 路由 | RuntimeBinding 列表/关闭/重开、编排运行创建/查询/启动/批准/取消/恢复、圆桌周期指标与开始/放弃/作答/提交修复 |
 
 注册顺序由 `http/app.ts` 决定：settings → client-config → topic → work-item → task → asset → pipeline → team → orchestration（task 为 P1 新增、asset 为 P2 新增、pipeline 为 P3 新增、client-config 与 team 为 P4 新增，其余与拆分前的内联顺序一致）；`/api/v1/service/actions/stop`、`/api/v1/status`、`/api/v1/events`（SSE）、404 与错误中间件仍留在 `app.ts`。`orchestration` 为可选依赖，各路由对缺失的处理方式（503 文案或静默跳过）与拆分前逐字一致。
+
+`workflow-routes.ts` 提供项目工作流读取与人工写入命令。

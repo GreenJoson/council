@@ -1,5 +1,5 @@
-//! @input 依赖：已由 Node 迁移器准备的 v23 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
-//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v23 schema（v18 任务一等化 + v19 资产库 assets/asset_links + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
+//! @input 依赖：已由 Node 迁移器准备的 v24 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
+//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v24 schema（v18 任务一等化 + v19 资产库 assets/asset_links + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
 //! @pos council.sqlite3 与 Rust 桌面调用方之间的只消费、身份失败关闭边界
 //!
 //! ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -25,8 +25,10 @@ use crate::types::{
     WorkItemSeverity, WorkItemSource, WorkItemStatus,
 };
 
-const SUPPORTED_SCHEMA_VERSION: i64 = 23;
+const SUPPORTED_SCHEMA_VERSION: i64 = 24;
 const REQUIRED_TABLES: &[&str] = &[
+    "workflow_candidates",
+    "workflow_rounds",
     "runtime_audit_events",
     "topics",
     "messages",
@@ -54,6 +56,7 @@ const REQUIRED_TABLES: &[&str] = &[
     "schema_migrations",
 ];
 const REQUIRED_INDEXES: &[&str] = &[
+    "idx_workflow_candidates_project",
     "idx_runtime_audit_source",
     "idx_topics_project_updated",
     "idx_messages_topic_created",
@@ -87,6 +90,9 @@ const REQUIRED_INDEXES: &[&str] = &[
     "task_teams_one_active",
 ];
 const REQUIRED_TRIGGERS: &[&str] = &[
+    "trg_workflow_candidates_insert",
+    "trg_workflow_rounds_insert",
+    "trg_workflow_rounds_update",
     "trg_runtime_audit_immutable",
     "trg_runtime_audit_revision_insert",
     "trg_work_items_pr_completion",

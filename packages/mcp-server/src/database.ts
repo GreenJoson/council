@@ -65,6 +65,7 @@ import {
   type SessionRow,
 } from "./database/rows.js";
 import { TopicRepository } from "./database/topic-repository.js";
+import { WorkflowStore } from "./workflows/workflow-store.js";
 import { WorkItemRepository } from "./database/work-item-repository.js";
 
 export interface CouncilRevisions {
@@ -74,6 +75,7 @@ export interface CouncilRevisions {
 }
 
 export class CouncilDatabase {
+  readonly workflows: WorkflowStore;
   readonly #database: DatabaseSync;
   readonly #topics: TopicRepository;
   readonly #messages: MessageRepository;
@@ -113,6 +115,8 @@ export class CouncilDatabase {
       activeActorById: (actorId) => this.#activeActorById(actorId),
       resolveActorAlias: (alias) => this.resolveActorAlias(alias),
     };
+    this.workflows = new WorkflowStore(context, (title, question, projectPath) =>
+      this.#topics.insertInTransaction({title, question, projectPath, constraints: [], actorId: "human"}).id);
     const topics: TopicLookup = { get: (topicId) => this.#topics.get(topicId) };
     this.#messages = new MessageRepository(context, topics);
     this.#decisions = new DecisionRepository(context, topics);

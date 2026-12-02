@@ -21,6 +21,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from playwright.sync_api import ConsoleMessage, sync_playwright
 
 from client_config_smoke import verify_client_config
+from product_workflow_smoke import verify_product_workflow
 
 
 WEB_URL = os.environ["COUNCIL_WEB_URL"].rstrip("/")
@@ -1870,6 +1871,7 @@ with sync_playwright() as playwright:
     assert [run["id"] for run in api_request("GET", f"/api/v1/tasks/{team_item['id']}/delegations")] == [lead_id]
     print(f"P4 Worker 团队闭环通过，耗时 {time.monotonic() - team_started:.1f}s")
     verify_client_config(api_request, api_expect_error)
+    verify_product_workflow(page, WEB_URL, PROJECT_PATH, api_request, api_expect_error)
 
     assert not console_errors, console_errors
     page.close()

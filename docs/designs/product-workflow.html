@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Council · 产品工作流交互样稿</title>
+<style>
+:root{color-scheme:dark;--bg:#13161b;--panel:#1c2027;--edge:#353b46;--muted:#afb8c6;--ink:#f1f4f8;--accent:#a8e4cf;--soft:#253a35;--warn:#f3c979}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,sans-serif}header{padding:15px max(5vw,20px);display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--edge)}header strong{letter-spacing:.05em}header small{margin-left:auto}small,.muted{color:var(--muted)}main{max-width:1150px;margin:6vh auto;padding:0 5vw}h1{font-size:clamp(27px,4vw,42px);letter-spacing:-.04em;margin:4px 0 8px}h2{font-size:20px;margin:5px 0 12px}p{margin:5px 0 16px}h3{font-size:16px;margin:0}button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--edge);border-radius:7px;background:var(--panel);padding:7px 13px}button:hover,button:focus-visible{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--bg);font-weight:650}.crumb{background:none;color:var(--accent);border:0;padding:0}.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:23px 0}.grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}.panel{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:22px;margin:14px 0}.grid .panel{margin:0}.line{border-top:1px solid var(--edge);padding:15px 0;display:flex;align-items:center;gap:14px}.line:last-child{padding-bottom:0}.line>div{flex:1}.status{color:var(--warn)}.pill{font-size:12px;background:var(--soft);color:var(--accent);border-radius:5px;padding:3px 8px;display:inline-block}.tabs{display:flex;flex-wrap:wrap;gap:7px;border-bottom:1px solid var(--edge);padding:12px 0}.tabs button{border-color:transparent;background:none}.tabs button[aria-pressed=true]{background:var(--soft);color:var(--accent)}.tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:6px;margin:22px 0}.tracks button{border-bottom:3px solid var(--edge);text-align:left}.tracks button[aria-pressed=true]{border-bottom-color:var(--accent);background:var(--soft)}.tracks small{display:block;font-size:11px}.note{padding:12px 16px;border-left:3px solid var(--accent);background:var(--soft)}@media(max-width:690px){.grid{grid-template-columns:1fr}.panel{padding:16px}.line{flex-wrap:wrap}.tracks{grid-template-columns:repeat(3,1fr)}main{margin-top:24px}}
+</style>
+<header><strong>Council</strong><span class="muted">/ 产品工作流</span><small>交互样稿 · 示例数据</small></header>
+<main id="app"></main>
+<script>
+const products = [
+  {name:'暗夜剪影卡牌',version:'试玩版 0.1',stage:2,topic:'核心玩法定案',action:'确认角色终稿',owner:'美术负责人'},
+  {name:'一分钟拼图',version:'Android 1.0',stage:4,topic:'首发渠道复盘',action:'查看推广结果',owner:'增长负责人'}
+];
+const stages = ['需求','方案','制作与试玩','发布','推广复盘'];
+const tabs = ['讨论','决策','任务','工作流','交付物','元数据'];
+let product = 0, stage = 2, tab = '工作流', feedback = false, approved = false;
+const app = document.getElementById('app');
+function btn(label, action, style=''){return '<button class="'+style+'" onclick="'+action+'">'+label+'</button>'}
+function row(title,detail,end=''){return '<div class="line"><div><h3>'+title+'</h3><small>'+detail+'</small></div>'+end+'</div>'}
+function section(title,body){return '<section class="panel"><h2>'+title+'</h2>'+body+'</section>'}
+function home(){
+  app.innerHTML='<small>项目空间 / 小游戏实验室</small><h1>工作流总览</h1><p class="muted">2 个产品正在推进</p><div class="grid">'+
+    section('等我处理',row(approved?'试玩包待验收':'角色终稿待确认','暗夜剪影卡牌 · 制作与试玩',btn('进入议题','openProduct(0)','primary')))+
+    section('候选池',row(feedback?'101 个想法':'100 个想法','入选后分配负责人和试玩名额',btn('查看候选','pool()')) )+'</div>'+
+    section('进行中的产品',products.map((p,i)=>row(p.name+' <small>'+p.version+'</small>',stages[p.stage]+' · '+p.owner,btn(i===0&&approved?'核对试玩包':p.action,'openProduct('+i+')'))).join(''));
+}
+function pool(){
+  app.innerHTML=btn('← 工作流总览','home()','crumb')+'<h1>候选池</h1><p class="muted">候选摘要 · 仅展示示例条目</p>'+
+    section('待讨论', (feedback?row('给首次拼图增加旋转提示','来源：一分钟拼图 / Android 1.0 / 首发短视频第 1 轮',btn('追溯反馈','openProduct(1)')):'')+
+    row('单手节奏接球','验证问题：单手能否在一分钟内完成一局？')+
+    row('影子找不同','验证问题：看过短片的玩家是否愿意亲自尝试？'));
+}
+function openProduct(i){product=i;stage=products[i].stage;tab='工作流';detail()}
+function setTab(t){tab=t;detail()}function setStage(s){stage=s;detail()}
+function artifacts(){
+  return product===0 ? row('角色终稿候选 B','角色素材槽位 · 第 2 次生成',approved?'<span class="pill">本版已选用</span>':'<span class="status">待选</span>')+row('关卡原型','可玩构建 0.1 · 使用占位角色') :
+  row('Android 安装包','构建 #17 · 已记录签名包摘要')+row('首发竖屏实录','录制自构建 #17 · 推广第 1 轮')+row('商店发布回执','Android 1.0 · 已回查下载入口');
+}
+function stageContent(){
+  const game = product===0;
+  if(stage===0)return section('本轮要验证的问题',game?'玩家能否理解放牌后角色如何战斗，并愿意再玩一局？':'一分钟玩法能吸引通勤用户开始并完成第一局吗？');
+  if(stage===1)return section('已接受的方案',row(game?'三选二放牌，完成一次战斗':'首局可免费玩完','试玩前记录验证口径与观察时间')+row('决策去向','继续投入 / 改版再试 / 暂停'));
+  if(stage===2)return section('并行任务',game?row('实现一局可玩的战斗','开发 · 原型已交付','<span class="pill">可试玩</span>')+row('选定本轮角色终稿','美术 · 参考图与候选图留在此任务',approved?'<span class="pill">已确认</span>':btn('选用候选 B','approveArt()','primary'))+row('合入素材并核对试玩包',approved?'已解除素材依赖，等待整包验收':'等候终稿确认') : artifacts());
+  if(stage===3)return section('版本交付',game?row('Android 包与实录','试玩验收后锁定构建，分别派发打包和录制任务')+row('公开发布','等待安装包和平台回执'):artifacts());
+  return section('推广第 1 轮',game?row('待安排','选定渠道、素材、下载入口和复盘日后开始'):row('试玩短片 · 首发后 7 天','入口 A · 120 次点击 → 32 次安装 → 12 人完成首局')+row('订阅与收入','产品同期新增付费订阅 2 笔 · 渠道归因未知')+row('玩家反馈','4 位试玩者提到第一局没看懂怎么旋转拼块',feedback?btn('查看已建候选','pool()'):btn('转为需求候选','createCandidate()','primary')));
+}
+function approveArt(){approved=true;detail()}function createCandidate(){feedback=true;detail()}
+function detail(){
+ const p=products[product];
+ const head=btn('← 工作流总览','home()','crumb')+'<p class="bar"><span class="pill">'+p.name+'</span><small>'+p.version+'</small></p><h1>'+p.topic+'</h1>';
+ const nav='<nav class="tabs" aria-label="议题视图">'+tabs.map(t=>'<button aria-pressed="'+(t===tab)+'" onclick="setTab(this.textContent)">'+t+'</button>').join('')+'</nav>';
+ let body;
+ if(tab==='工作流')body='<p class="note"><strong>本轮验证</strong>　'+(product===0?'首局结束后，有多少玩家会主动再开一局？':'短视频带来的玩家能顺利完成首局吗？')+'</p><div class="tracks">'+stages.map((s,i)=>'<button aria-pressed="'+(stage===i)+'" onclick="setStage('+i+')"><small>'+(i<p.stage?'已完成':i===p.stage?'当前':'待进入')+'</small>'+s+'</button>').join('')+'</div>'+stageContent();
+ else if(tab==='任务')body=section('关联任务',row(product===0?'角色终稿与试玩包验收':'首发渠道复盘','关联当前版本',btn('查看阶段',"setTab('工作流')")));
+ else if(tab==='元数据')body=section('记录来源',row('数据归属',product===0?'当前产品与试玩版本':'订阅快照属于产品，渠道归因未知'));
+ else if(tab==='交付物')body=section('本版交付物',artifacts());
+ else if(tab==='决策')body=section('本轮决策',row(product===0?'先验证放牌是否有趣':'首轮只验证点击到首局完成','已接受 · 查看工作流中的执行结果',btn('查看工作流',"setTab('工作流')")));
+ else body=section('议题讨论',row(product===0?'先做一局可以试玩的战斗':'首局退出的玩家卡在哪里？','本条讨论已关联到当前版本',btn('查看工作流',"setTab('工作流')")));
+ app.innerHTML=head+nav+body;
+}
+home();
+</script>
+</html>

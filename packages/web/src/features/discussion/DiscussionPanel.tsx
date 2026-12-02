@@ -41,10 +41,14 @@ import { DecisionCard } from "../../components/DecisionCard";
 import { ImplementationProgress } from "../../components/ImplementationProgress";
 import { MarkdownContent } from "../../components/MarkdownContent";
 import { MessageCard } from "./MessageCard";
+import { ProductWorkflowView, type ProductWorkflowProps } from "../workflows/ProductWorkflowView";
+import { buildHash } from "../../app/routes";
 import { MessageJumpRail } from "./MessageJumpRail";
 import type { BatchDelegationOptions } from "../../components/BatchWorkItemDelegationPanel";
 
 export interface DiscussionPanelProps {
+  linkedDecisionId?: string;
+  workflowContext?: Pick<ProductWorkflowProps, "workspace" | "projectPath" | "focusId">;
   projectName: string;
   topic: TopicDetail;
   participants: Map<string, Participant>;
@@ -89,7 +93,7 @@ export interface DiscussionPanelProps {
   onDispatchPipeline?: (topicId: string, messageId: string) => Promise<void>;
 }
 
-type DiscussionTab = "discussion" | "decision" | "tasks" | "metadata";
+type DiscussionTab = "discussion" | "decision" | "tasks" | "workflow" | "metadata";
 
 const QUOTE_LINE_LIMIT = 88;
 const TIMELINE_FOLLOW_THRESHOLD = 24;
@@ -111,6 +115,7 @@ function buildQuoteText(message: CouncilMessage, participants: Map<string, Parti
 }
 
 export function DiscussionPanel({
+  workflowContext, linkedDecisionId,
   projectName,
   topic,
   participants,
@@ -144,6 +149,7 @@ export function DiscussionPanel({
 }: DiscussionPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<DiscussionTab>("discussion");
+  const [workflowDecision, setWorkflowDecision] = useState<string>();
   const [quoteSeed, setQuoteSeed] = useState<QuoteSeed | null>(null);
   const [isIdCopied, setIsIdCopied] = useState(false);
   const [selectedDecisionIds, setSelectedDecisionIds] = useState<Set<string>>(new Set());
@@ -157,10 +163,15 @@ export function DiscussionPanel({
 
   // 切换议题时回到"讨论" tab，避免带着上一个议题的元数据视图
   useEffect(() => {
-    setActiveTab("discussion");
+    setActiveTab(linkedDecisionId ? "decision" : workflowContext?.focusId === undefined ? "discussion" : "workflow");
+    setWorkflowDecision(undefined);
     setActiveMessageId(topic.messages[0]?.id);
     setSelectedDecisionIds(new Set());
-  }, [topic.id]);
+  }, [topic.id, workflowContext?.focusId, linkedDecisionId]);
+
+  useEffect(() => {
+    if (activeTab === "decision" && linkedDecisionId) document.getElementById("source-" + linkedDecisionId)?.scrollIntoView({block:"nearest"});
+  }, [activeTab, linkedDecisionId]);
 
   // 接受完成或后台刷新后，及时剔除已不再是 proposed 的选中项。
   useEffect(() => {
@@ -470,6 +481,10 @@ export function DiscussionPanel({
               {completedWorkItems}/{totalWorkItems}
             </span>
           </button>
+          {workflowContext && <button type="button" role="tab" id="workflow-tab" aria-controls="workflow-tabpanel"
+            aria-selected={activeTab === "workflow"} className={activeTab === "workflow" ? "active" : ""}
+            onClick={() => {setActiveTab("workflow"); window.location.hash = buildHash({view:"discussion",topicId:topic.id,workflowId:""});}}>
+            {t("工作流")}</button>}
           <button
             className={activeTab === "metadata" ? "active" : ""}
             type="button"
@@ -649,7 +664,7 @@ export function DiscussionPanel({
                   );
                   const isProposed = decision.status === "proposed";
                   return (
-                    <div className="decision-package-item" key={decision.id}>
+                    <div className="decision-package-item" key={decision.id} id={"source-"+decision.id}>
                       {isProposed ? (
                         <label className="decision-card-selector">
                           <input
@@ -672,6 +687,8 @@ export function DiscussionPanel({
                               name: proposer?.name ?? decision.proposedBy,
                             })}</span>
                           </span>
+                          {workflowContext && decision.status === "accepted" && <button type="button"
+                            onClick={() => {setWorkflowDecision(decision.id); setActiveTab("workflow");}}>{t("按此方案立项")}</button>}
                           {isProposed ? (
                             <button
                               className="accept-button"
@@ -709,6 +726,12 @@ export function DiscussionPanel({
             </div>
           )}
         </section>
+      ) : activeTab === "workflow" && workflowContext ? (
+        <div id="workflow-tabpanel" role="tabpanel" aria-labelledby="workflow-tab" className="wf-topic-shell">
+          <ProductWorkflowView key={(workflowContext.projectPath ?? "") + topic.id + (workflowContext.focusId ?? "") + (workflowDecision ?? "")}
+            {...workflowContext} topicId={topic.id} decisionId={workflowDecision}
+            onTasks={() => setActiveTab("tasks")} agents={delegationAgents}/>
+        </div>
       ) : activeTab === "tasks" ? (
         <section
           className="topic-implementation-panel"

@@ -17,6 +17,7 @@ import { DiscussionPanel } from "../features/discussion/DiscussionPanel";
 import { InspectorPanel } from "../features/discussion/InspectorPanel";
 import { WorkAttentionView } from "../components/WorkAttentionView";
 import { AssetsView } from "../features/assets/AssetsView";
+import { ProductWorkflowView } from "../features/workflows/ProductWorkflowView";
 import { PipelinesView } from "../features/pipelines/PipelinesView";
 import { TasksView } from "../features/tasks/TasksView";
 import type { CouncilRepository } from "../data/repository";
@@ -121,6 +122,8 @@ export function WorkspaceMain({
       );
     case "assets":
       return <AssetsView key={workspace.project.id} assetId={route.assetId} revision={workspace} />;
+    case "workflows":
+      return <ProductWorkflowView key={projectPath ?? workspace.project.id} workspace={workspace} projectPath={projectPath} attentionRevision={orch.orchestration?.revision}/>;
     case "pipelines":
       return (
         <PipelinesView key={workspace.project.id} pipelineId={route.pipelineId}
@@ -147,6 +150,8 @@ export function WorkspaceMain({
   return (
     <>
       <DiscussionPanel
+        linkedDecisionId={route.topicId===selectedTopic.id ? route.decisionId : undefined}
+        workflowContext={{workspace,projectPath,focusId:route.topicId === selectedTopic.id ? route.workflowId : undefined}}
         projectName={workspace.project.name}
         topic={selectedTopic}
         participants={participants}

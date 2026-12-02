@@ -1,0 +1,214 @@
+/* 产品总览与议题内的工作流共用任务界面的语义颜色。 */
+.wf-topic,
+.wf-content,
+.wf-round,
+.wf-topic section,
+.wf-overview section {
+  min-width: 0;
+}
+.wf-topic {
+  overflow: auto;
+  padding: 20px;
+}
+.wf-content {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  color: var(--color-text);
+}
+.wf-topic > header {
+  margin-bottom: 14px;
+}
+.wf-content h2,
+.wf-content h3,
+.wf-overview h2,
+.wf-topic h2 {
+  margin: 0;
+}
+.wf-content h3 {
+  font-size: 15px;
+}
+.wf-content button,
+.wf-topic header button,
+.wf-overview header button,
+.wf-button {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-small);
+  padding: 6px 11px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+.wf-content button.primary-button,
+.wf-switch button[aria-pressed="true"] {
+  color: var(--color-text-on-primary);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.wf-content button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wf-actions,
+.wf-section-heading,
+.wf-round > header,
+.wf-switch,
+.wf-track {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.wf-section-heading {
+  justify-content: space-between;
+  margin: 8px 0;
+}
+.wf-round {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+.wf-stage,
+.wf-track li {
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+.wf-stage,
+.wf-track li[aria-current] {
+  background: var(--color-primary-soft);
+  color: var(--color-text);
+}
+.wf-track {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 5px;
+}
+.wf-brief {
+  border-inline-start: 3px solid var(--color-primary);
+  background: var(--color-surface-muted);
+  padding: 10px 14px;
+}
+.wf-brief p {
+  margin: 5px 0;
+  white-space: pre-wrap;
+}
+.wf-content small,
+.wf-muted,
+.wf-round header > span:last-child {
+  color: var(--color-text-secondary);
+}
+.wf-content a:not(.wf-row) {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+.wf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 4px;
+  border-bottom: 1px solid var(--color-divider);
+  text-decoration: none;
+  color: var(--color-text);
+}
+.wf-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.wf-row small,
+.wf-row strong {
+  display: block;
+}
+.wf-form,
+.wf-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.wf-form {
+  background: var(--color-surface-muted);
+  padding: 14px;
+  border-radius: var(--radius-small);
+}
+.wf-fields,
+.wf-wide {
+  grid-column: 1/-1;
+}
+.wf-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.wf-content :is(select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-canvas);
+  color: var(--color-text);
+  border-radius: var(--radius-small);
+  padding: 6px;
+  font: inherit;
+}
+.wf-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wf-entries li {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  border-top: 1px solid var(--color-divider);
+  padding: 10px 0;
+}
+.wf-content :is(strong, p, small, span, code, a) {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .wf-row {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .wf-row > div {
+    flex-basis: 100%;
+  }
+  .wf-topic {
+    padding: 12px;
+  }
+}
+
+.wf-topic-shell {
+  min-height: 0;
+  overflow: auto;
+}
+
+.wf-attention {
+  padding: 12px;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-small);
+}
+.wf-attention header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wf-attention ul {
+  list-style: none;
+  padding: 0;
+}
+.wf-attention li button {
+  display: grid;
+  width: 100%;
+  text-align: start;
+}

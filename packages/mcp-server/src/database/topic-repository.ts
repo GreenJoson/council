@@ -24,6 +24,14 @@ import {
 } from "./rows.js";
 import type { WorkItemRepository } from "./work-item-repository.js";
 
+interface NewTopic {
+  title: string;
+  question: string;
+  constraints: string[];
+  projectPath?: string;
+  actorId: string;
+}
+
 export class TopicRepository {
   readonly #context: DatabaseContext;
   readonly #messages: MessageRepository;
@@ -61,39 +69,36 @@ export class TopicRepository {
     });
   }
 
-  createAsActor(input: {
-    title: string;
-    question: string;
-    constraints: string[];
-    projectPath?: string;
-    actorId: string;
-  }): Topic {
+  createAsActor(input: NewTopic): Topic {
+    return this.#context.transaction(() => this.insertInTransaction(input));
+  }
+
+  /** 已持有外层写事务，议题和其立项记录应一起提交或回滚。 */
+  insertInTransaction(input: NewTopic): Topic {
     const id = `topic_${randomUUID()}`;
     const now = new Date().toISOString();
-    return this.#context.transaction(() => {
-      const actor = this.#context.activeActorById(input.actorId);
-      const actorSnapshot = toActorSnapshot(actor);
-      this.#context.database
-        .prepare(`
-          INSERT INTO topics (
-            id, title, question, constraints_json, project_path,
-            status, created_by_actor_id, created_by_snapshot_json,
-            created_by_legacy, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, NULL, ?, ?)
-        `)
-        .run(
-          id,
-          input.title,
-          input.question,
-          JSON.stringify(input.constraints),
-          input.projectPath ?? null,
-          actor.actorId,
-          serializeActorSnapshot(actorSnapshot),
-          now,
-          now,
-        );
-      return this.get(id);
-    });
+    const actor = this.#context.activeActorById(input.actorId);
+    const actorSnapshot = toActorSnapshot(actor);
+    this.#context.database
+      .prepare(`
+        INSERT INTO topics (
+          id, title, question, constraints_json, project_path,
+          status, created_by_actor_id, created_by_snapshot_json,
+          created_by_legacy, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, NULL, ?, ?)
+      `)
+      .run(
+        id,
+        input.title,
+        input.question,
+        JSON.stringify(input.constraints),
+        input.projectPath ?? null,
+        actor.actorId,
+        serializeActorSnapshot(actorSnapshot),
+        now,
+        now,
+      );
+    return this.get(id);
   }
 
   /**

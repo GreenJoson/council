@@ -14,3 +14,5 @@
 | `runtime/` | 运行时协议 | 定义 RuntimeSessionRef 投影、统一 RuntimeEvent、Sink 与工具所有权 fail-closed 校验 |
 | `cycle/` | 收敛协议 | 固定四段圆桌协议：纯状态机、立场/提问尾块解析、cycle 与阻塞提问的严格解码与 CAS 仓储 |
 | `sqlite/` | 持久化 | 实现事务、CAS、单活动 run、RuntimeBinding、双 lease fencing 和稳定公开游标 |
+
+`product-workflow.ts` 是产品轮次、证据、候选命令与阶段转换的跨端契约。

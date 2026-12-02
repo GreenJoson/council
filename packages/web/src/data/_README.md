@@ -69,3 +69,5 @@ HTTP 和桌面仓储透传可选接续权限；未选择时不发送覆盖值。
 
 | `project-files.ts` | 文件引用 | 从 Markdown AST 聚合项目附件；本地链接分类、预览协议校验（HTML 预览带页面视图地址 `viewUrl`）、「在浏览器中打开」与 HTTP/桌面文件服务接入；`resolveApiBaseUrl` 为文件预览与图片出站提供本地服务地址 |
 | `markdown-images.ts` | 图片解析 | Markdown 图片 src 解析（直链 / `council-asset:` 经资产仓储 / 项目内相对路径经议题图片接口）与发布后把正文引用的资产挂到消息（幂等、失败不阻塞发布） |
+
+产品工作流由 `workflow-repository.ts` 接入当前项目的 HTTP、桌面服务或 mock 数据。

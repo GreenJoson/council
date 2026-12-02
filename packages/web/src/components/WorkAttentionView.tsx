@@ -8,8 +8,9 @@ import { useExecutionRepository } from "../hooks/useExecutionRepository";
 import { useI18n } from "../i18n/I18nProvider";
 import type { WorkAttention } from "../data/work-attention";
 
-export function WorkAttentionView({ topicId, revision, executionRevision, onOpenTopic }: {
+export function WorkAttentionView({ topicId, revision, executionRevision, onOpenTopic, embedded = false }: {
   topicId?: string;
+  embedded?: boolean;
   revision: unknown;
   executionRevision: unknown;
   onOpenTopic: (id: string) => void;
@@ -30,9 +31,11 @@ export function WorkAttentionView({ topicId, revision, executionRevision, onOpen
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [repository, topicId, revision, executionRevision, retry]);
-  return <main className="work-attention-view">
-    <header><h1>{t("需要我处理")}</h1><button type="button" disabled={busy} onClick={() => setRetry((value) => value + 1)}>{t("刷新")}</button></header>
-    <p>{t("汇总当前项目的待确认决策、待验收任务和阻断问题；处理后自动移出。")}</p>
+  const Container = embedded ? "section" : "main";
+  const Heading = embedded ? "h3" : "h1";
+  return <Container className={embedded ? "wf-attention" : "work-attention-view"}>
+    <header><Heading>{t("需要我处理")}</Heading><button type="button" disabled={busy} onClick={() => setRetry((value) => value + 1)}>{t("刷新")}</button></header>
+    {!embedded && <p>{t("汇总当前项目的待确认决策、待验收任务和阻断问题；处理后自动移出。")}</p>}
     {error ? <p role="alert">{t(error)}</p> : busy && items.length === 0 ? <p role="status">{t("加载中…")}</p>
       : items.length === 0 ? <p>{t("当前没有需要处理的事项。")}</p> : null}
     {!error ? <ul>{items.map((item) => <li key={item.topicId}>
@@ -44,5 +47,5 @@ export function WorkAttentionView({ topicId, revision, executionRevision, onOpen
         ] as const).filter(([count]) => count > 0).map(([count, label]) => `${t(label)} ${count}`).join(" · ")}</span>
       </button>
     </li>)}</ul> : null}
-  </main>;
+  </Container>;
 }

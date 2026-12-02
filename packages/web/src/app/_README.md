@@ -18,3 +18,5 @@
 | `use-desktop-settings.ts` | 控制器 | 桌面日志库与项目设置加载、选择与最近项目切换 |
 | `use-theme-preference.ts` | 控制器 | 当前主题偏好与直接设置（偏好对话框选 light/dark/system）、跟随系统监听 |
 | `use-toast.ts` | 控制器 | 共享 toast 文案与自动清除 |
+
+`#/workflows` 显示产品工作流；议题支持 `#/discussion/<id>/workflow/<roundId>` 和来源决策定位。

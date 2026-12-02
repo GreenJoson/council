@@ -12,6 +12,8 @@ export {
 } from "council-orchestrator";
 
 export const REQUIRED_TABLES = [
+  "workflow_candidates",
+  "workflow_rounds",
   "runtime_audit_events",
   "topics",
   "messages",
@@ -43,6 +45,7 @@ export const REQUIRED_TABLES = [
 ] as const;
 
 export const REQUIRED_INDEXES = [
+  "idx_workflow_candidates_project",
   "idx_runtime_audit_source",
   "idx_topics_project_updated",
   "idx_messages_topic_created",
@@ -139,6 +142,9 @@ export const FROZEN_LEGACY_V1_SCHEMA_SHA256 =
   "58ca9009ad42908be3d17391134f30650681d06d39b471a0921c08f57f409228";
 
 export const REQUIRED_REVISION_TRIGGERS = [
+  "trg_workflow_candidates_insert",
+  "trg_workflow_rounds_insert",
+  "trg_workflow_rounds_update",
   "trg_work_items_pr_completion",
   "trg_runtime_audit_revision_insert",
   "trg_runtime_audit_immutable",

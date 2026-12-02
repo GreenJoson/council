@@ -36,7 +36,7 @@ const railItems: readonly RailItem[] = [
     id: "conversations",
     label: "会话",
     Icon: MessagesSquare,
-    views: ["discussion", "tasks", "pipelines"],
+    views: ["discussion", "tasks", "pipelines", "workflows"],
     route: (activeTopicId) => ({ view: "discussion", topicId: activeTopicId }),
   },
   { id: "attention", label: "需要我处理", Icon: Inbox, views: ["attention"], route: () => ({ view: "attention" }) },

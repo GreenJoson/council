@@ -88,3 +88,5 @@
 | `spreadsheet-preview-worker.ts` | 隔离解析 | SheetJS 只读 XLSX/CSV/TSV，ZIP 声明及实际解压双重限额，工作表矩阵有界，SEA 构建内嵌 Worker 资源 |
 | `client-config/` | 客户端接入领域 | P4 magpie 式配置分发：向 Claude（`.claude.json` 的 `mcpServers.council`）与 Codex（`config.toml` 受管块）写 MCP 注册并复制 `skills/council`，带 stash/applied/漂移/还原；目标路径来自 `config.ts` 的 `loadClientConfigSettings`，见 `client-config/_README.md` |
 | `stdio-mcp.ts` | stdio MCP 启动 | `runStdioMcp` 供 `index.ts` 与 `http-index.ts --council-stdio-mcp`（桌面 sidecar 无独立 index.js）共用；`resolveStdioMcpLaunch` 是本机 stdio MCP 启动命令的唯一真源（sidecar 标记 / dist / tsx），客户端接入写入与团队 Lead 注入都从这里取 |
+
+`workflows/workflow-store.ts` 负责项目版本、候选池与来源关联，`schema-v24-migration.ts` 创建产品工作流表。

@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
+    },
+    "./product-workflow": {
+      "types": "./dist/src/product-workflow.d.ts",
+      "import": "./dist/src/product-workflow.js"
     }
   },
   "scripts": {

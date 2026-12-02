@@ -13,3 +13,5 @@
 | `council-v2-tasks.png` | V2 任务 | `#/tasks` 任务列表（按状态分组、类型 / 来源筛选） |
 | `council-v2-assets.png` | V2 资产库 | `#/assets` 资产网格（类型筛选、只看未引用、清理未引用、从项目导入） |
 | `council-v2-pipeline.png` | V2 流水线 | `#/pipelines/<id>` 阶段轨道与并排选定终稿 |
+| [product-workflow-plan.md](product-workflow-plan.md) | 整改方案 | 产品、版本、议题与推广复盘的关联及首版验收 |
+| [product-workflow.html](product-workflow.html) | 交互样稿 | 从工作流总览进入议题处理素材，把推广反馈转为需求候选 |

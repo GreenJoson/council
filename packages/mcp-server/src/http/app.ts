@@ -47,6 +47,7 @@ import { registerTopicRoutes } from "./routes/topic-routes.js";
 import { registerWorkItemRoutes } from "./routes/work-item-routes.js";
 import { registerTaskRoutes } from "./routes/task-routes.js";
 import { registerAssetRoutes } from "./routes/asset-routes.js";
+import { registerWorkflowRoutes } from "./routes/workflow-routes.js";
 import { registerPipelineRoutes } from "./routes/pipeline-routes.js";
 import { registerTeamRoutes } from "./routes/team-routes.js";
 import { registerOrchestrationRoutes } from "./routes/orchestration-routes.js";
@@ -225,6 +226,7 @@ export function createCouncilHttpApp(
   registerWorkItemRoutes(app, context);
   registerTaskRoutes(app, context);
   registerAssetRoutes(app, context);
+  registerWorkflowRoutes(app, context);
   registerPipelineRoutes(app, context);
   registerTeamRoutes(app, context);
   registerOrchestrationRoutes(app, context);
