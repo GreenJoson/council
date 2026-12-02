@@ -1,5 +1,5 @@
 /**
- * @input  依赖：界面语言上下文、当前项目名、消息类型、议题开放状态、同步/发布状态、提交回调、关联 commit、返回底部回调、引用种子与自动轮次快照
+ * @input  依赖：界面语言上下文、当前项目名、消息类型、议题开放状态、同步/发布状态、提交回调、关联 commit、引用种子与自动轮次快照
  *         （用于 @claude/@codex 召唤自动补全、可用性与"每议题一个活动 run"冲突判断）
  * @output 导出：Composer 公开回复编辑器、结构化关联提交、「引用图片」/粘贴图片（use-composer-images）与已决议题 @Agent 禁用边界
  * @pos    将用户可见结论发布到共享 Council 时间线，并承接消息卡片发起的引用回复；
@@ -14,7 +14,7 @@
  */
 
 import { AgentPortrait } from "../../components/AgentPortrait";
-import { ArrowDown, Bot, FolderGit2, GitCommitHorizontal, ImagePlus, Link2, ListTodo, MessagesSquare, Plus, Send, TriangleAlert, Workflow, X } from "lucide-react";
+import { Bot, FolderGit2, GitCommitHorizontal, ImagePlus, Link2, ListTodo, MessagesSquare, Plus, Send, TriangleAlert, Workflow, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
@@ -69,7 +69,6 @@ export interface ComposerProps {
    * 普通召唤启用回复自动标记。
    */
   onPublish: (kind: MessageKind, content: string, mention?: MentionPublishRequest) => Promise<boolean>;
-  onJumpToBottom?: () => void;
   quoteSeed?: QuoteSeed | null;
   /** 当前议题 id，用于从 orchestration 快照里筛出"属于本议题"的 Run 判断活动冲突 */
   topicId: string;
@@ -89,7 +88,6 @@ export function Composer({
   allowAgentCalls,
   sync,
   onPublish,
-  onJumpToBottom,
   quoteSeed,
   topicId,
   orchestration,
@@ -612,15 +610,7 @@ export function Composer({
               ? t("已关联 {count} 个提交", { count: commitTargets.length })
               : t("关联提交")}
           </button>
-          {onJumpToBottom ? (
-            <button type="button" className="composer-tool-button" aria-controls="discussion-tabpanel"
-              onClick={onJumpToBottom}>
-              <ArrowDown size={15} aria-hidden="true" />
-              {t("回到底部")}
-            </button>
-          ) : (
-            <span className="composer-hint">{t("⌘ Enter 快速发布")}</span>
-          )}
+          <span className="composer-hint">{t("⌘ Enter 快速发布")}</span>
         </div>
         <button className="publish-button" type="submit" aria-label={publishLabel} disabled={!canPublish}>
           <span>{publishLabel}</span>

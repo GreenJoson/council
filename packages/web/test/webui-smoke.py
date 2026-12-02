@@ -91,10 +91,20 @@ def verify_docked_composer_and_jump(page) -> None:
     for selector in (".message-surface", ".composer", ".discussion-composer-dock"):
         assert page.locator(selector).first.evaluate("e => getComputedStyle(e).boxShadow") == "none"
 
+    # 刚刚离开底部便显示；浮标位于编辑器上方居中，内部只有箭头。
+    timeline.evaluate("e => { e.scrollTop = e.scrollHeight - e.clientHeight - 1 }")
+    back.wait_for()
+    box = back.bounding_box()
+    dock_box = dock.bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - (dock_box["x"] + dock_box["width"] / 2)) < 2
+    assert 0 < dock_box["y"] - (box["y"] + box["height"]) <= 20
+    assert not back.inner_text().strip() and back.locator("svg").count() == 1
+    back.click()
+    back.wait_for(state="hidden")
     timeline.evaluate("e => { e.scrollTop = 40 }")
     back.wait_for()
     reading_position = timeline.evaluate("e => e.scrollTop")
-    # 通过真实发帖增加历史长度，阅读位置应保留；工具栏按钮也支持键盘。
+    # 通过真实发帖增加历史长度，阅读位置应保留；悬浮按钮也支持键盘。
     page.get_by_label("公开回复内容").fill("滚动验收：补充一条议题消息。")
     page.locator(".composer .publish-button").click()
     page.locator(".message-card").get_by_text("滚动验收：补充一条议题消息。", exact=True).wait_for()

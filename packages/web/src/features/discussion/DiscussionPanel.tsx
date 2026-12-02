@@ -1,7 +1,7 @@
 /**
  * @input  依赖：界面语言上下文、当前项目名、含 owner/完整决策包/实施任务冻结快照的当前议题、参与者回退、同步/发布状态、消息回调与自动轮次快照
  *         （驱动时间线 Agent 回复动态，并透传议题开放状态给 Composer 控制 @agent 召唤）
- * @output 导出：支持本地文件预览链接的DiscussionPanel 中央工作区与贴底输入区、历史阅读定位（讨论/完整决策包、单条/批量接受、任务/元数据、
+ * @output 导出：支持本地文件预览链接的DiscussionPanel 中央工作区与贴底输入区、悬浮回到底部按钮、历史阅读定位（讨论/完整决策包、单条/批量接受、任务/元数据、
  *         议题关闭、人工签署、阶梯导航、引用回复、消息派活卡起流水线与同题盲答并排分组/一键互评）；单条实施项委派已迁到任务页，任务 tab 只给摘要与跳转
  * @pos    Operator Console 的主要阅读、决策通读、任务执行、元数据核查和回复区域；过长议题问题默认
  *         收起；决策 tab 按主列流体宽度渲染全文，右栏经 decisionFocusNonce 切过来
@@ -9,7 +9,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { Archive, Check, CheckCircle2, Copy, FileCheck2, PanelRight, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Archive, ArrowDown, Check, CheckCircle2, Copy, FileCheck2, PanelRight, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CouncilMessage,
@@ -96,7 +96,8 @@ export interface DiscussionPanelProps {
 type DiscussionTab = "discussion" | "decision" | "tasks" | "workflow" | "metadata";
 
 const QUOTE_LINE_LIMIT = 88;
-const TIMELINE_FOLLOW_THRESHOLD = 24;
+// scrollTop 可能包含亚像素，scrollHeight 与 clientHeight 则是整数。
+const SCROLL_ROUNDING_PX = 1;
 
 function messageElementId(messageId: string): string {
   return `message-card-${encodeURIComponent(messageId)}`;
@@ -206,7 +207,7 @@ export function DiscussionPanel({
     shouldFollowTimelineRef.current = true;
     const updateFollowState = () => {
       const gap = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop;
-      shouldFollowTimelineRef.current = gap <= TIMELINE_FOLLOW_THRESHOLD;
+      shouldFollowTimelineRef.current = gap < SCROLL_ROUNDING_PX;
       setShowJumpToBottom(!shouldFollowTimelineRef.current);
     };
     const onResize = () => {
@@ -576,11 +577,22 @@ export function DiscussionPanel({
                 ) : null}
               </div>
             </section>
+            {showJumpToBottom && (
+              <button
+                className="timeline-jump-bottom"
+                type="button"
+                aria-label={t("回到底部")}
+                title={t("回到底部")}
+                aria-controls="discussion-tabpanel"
+                onClick={jumpToBottom}
+              >
+                <ArrowDown size={19} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <div className="discussion-composer-dock">
             <Composer
-              onJumpToBottom={showJumpToBottom ? jumpToBottom : undefined}
               currentProjectName={projectName}
               isPublishing={isPublishing}
               allowAgentCalls={allowAgentCalls}
