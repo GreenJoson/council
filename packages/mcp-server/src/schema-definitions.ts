@@ -12,6 +12,7 @@ export {
 } from "council-orchestrator";
 
 export const REQUIRED_TABLES = [
+  "topic_cleanup_jobs",
   "workflow_candidates",
   "workflow_rounds",
   "runtime_audit_events",

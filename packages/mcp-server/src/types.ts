@@ -138,6 +138,8 @@ export interface McpCouncilConfig extends CouncilConfig {
 }
 
 export interface CouncilHttpConfig {
+  delegationWorktreeRoot?: string;
+  gitCommand?: string;
   memoryMaintenanceHour?: number;
   pullRequests?: import("./tasks/task-pull-requests.js").PullRequestConfig;
   /** loadHttpConfig 总会提供；测试夹具手工构造时缺省，由 app 按数据库目录回落。 */

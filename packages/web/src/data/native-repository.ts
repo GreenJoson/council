@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { deleteConfirmedTopic, deletionPreview } from "./topic-deletion";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   parseApiDecision,
@@ -149,6 +150,22 @@ export class NativeCouncilRepository implements CouncilRepository {
     }));
     this.#assertGeneration(generation);
     this.#activeTopicId = topic.id;
+    return this.loadWorkspace();
+  }
+
+  async #deletionService() {
+    const health = await this.#bridge.checkOrchestrationService();
+    if (!health.reachable) throw new Error("当前日志库的后台服务未连接。");
+    return health.baseUrl;
+  }
+  async previewTopicDeletion(id: string) {
+    return deletionPreview(fetch, await this.#deletionService(), id);
+  }
+
+  async deleteTopic(id: string, token: string) {
+    await deleteConfirmedTopic(fetch, await this.#deletionService(), id, token);
+    // 删除时旧的列表刷新可能已经在途，等它结束后再读取新列表。
+    await this.#refreshPromise?.catch(() => undefined);
     return this.loadWorkspace();
   }
 

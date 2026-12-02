@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { deleteConfirmedTopic, deletionPreview } from "./topic-deletion";
 import {
   parseApiDecision,
   parseApiDecisions,
@@ -197,6 +198,17 @@ export class HttpCouncilRepository implements CouncilRepository {
       parseApiTopic,
     );
     return this.#reloadAfterMutation(topic.id);
+  }
+
+  async previewTopicDeletion(id: string) {
+    return deletionPreview(this.#fetcher, this.#baseUrl, id);
+  }
+
+  async deleteTopic(id: string, token: string) {
+    await deleteConfirmedTopic(this.#fetcher, this.#baseUrl, id, token);
+    // 删除时旧的列表刷新可能已经在途，等它结束后再读取新列表。
+    await this.#loadPromise?.catch(() => undefined);
+    return this.loadWorkspace();
   }
 
   async closeTopic(topicId: string): Promise<WorkspaceSnapshot> {

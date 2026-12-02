@@ -64,6 +64,8 @@ export interface ActorSnapshot {
 }
 
 export interface TopicSummary {
+  /** 服务端列表附带问题正文，右键复制时可以直接写入剪贴板。 */
+  question?: string;
   id: string;
   title: string;
   status: TopicStatus;

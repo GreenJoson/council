@@ -109,6 +109,19 @@ export class MockCouncilRepository implements CouncilRepository {
     return this.#publishSnapshot();
   }
 
+  async previewTopicDeletion(id: string) {
+    const topic = this.#findTopic(id);
+    return {title:topic.title, token:id, messages:topic.messages.length, decisions:topic.decisions.length,
+      tasks:topic.workItems.length, assets:0, worktrees:0};
+  }
+
+  async deleteTopic(id: string, token: string) {
+    if (id !== token) throw new Error("删除范围已变化。");
+    this.#snapshot.topics = this.#snapshot.topics.filter(topic => topic.id !== id);
+    if (this.#snapshot.activeTopicId === id) this.#snapshot.activeTopicId = this.#snapshot.topics[0]?.id;
+    return this.#publishSnapshot();
+  }
+
   async closeTopic(topicId: string): Promise<WorkspaceSnapshot> {
     await waitForMockOperation(this.#operationDelayMs);
     const topic = this.#findTopic(topicId);

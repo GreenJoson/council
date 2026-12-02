@@ -8,6 +8,21 @@
  */
 
 export const englishCatalog: Readonly<Record<string, string>> = {
+  "议题操作：{name}": "Topic actions for {name}",
+  "议题操作": "Topic actions",
+  "打开议题": "Open topic",
+  "复制问题正文": "Copy question text",
+  "复制标题": "Copy title",
+  "复制议题 ID": "Copy topic ID",
+  "删除议题": "Delete topic",
+  "永久删除": "Delete permanently",
+  "正在删除…": "Deleting\u2026",
+  "专属附件": "Exclusive attachments",
+  "专属工作区": "Exclusive workspaces",
+  "正在核对删除范围…": "Checking what will be deleted\u2026",
+  "议题及专属文件已删除": "Topic and exclusive files deleted",
+  "复制失败，请检查剪贴板权限。": "Copy failed. Check clipboard permissions.",
+  "此操作不可撤销。专属工作区内未提交的文件也会删除。共享附件和项目目录中的原文件会保留。": "This is permanent. Uncommitted files in exclusive workspaces will also be deleted. Shared attachments and original project files are kept.",
   "币种代码": "Currency code",
   "金额": "Amount",
   "退款金额": "Refund amount",

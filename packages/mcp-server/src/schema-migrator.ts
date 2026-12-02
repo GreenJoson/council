@@ -1,6 +1,6 @@
 /**
  * @input  依赖：SQLite 文件、纯 schema 定义、Node online backup 与编排 schema 契约
- * @output 导出：唯一生产迁移入口、冻结 v1/v2、canonical v24、逐版本 schema 指纹、版本/实例身份验证
+ * @output 导出：唯一生产迁移入口、冻结 v1/v2、canonical v25、逐版本 schema 指纹、版本/实例身份验证
  * @pos    所有 Council Store 打开数据库前必须经过的备份、身份与迁移安全边界
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -94,6 +94,7 @@ import { migrateVersionFifteen } from "./schema-v15-migration.js";
 import { migrateVersionSeventeen } from "./schema-v17-migration.js";
 import { migrateVersionEighteen } from "./schema-v18-migration.js";
 import { migrateVersionNineteen } from "./schema-v19-migration.js";
+import { migrateVersionTwentyFive } from "./schema-v25-migration.js";
 import { migrateVersionTwentyFour } from "./schema-v24-migration.js";
 import { migrateVersionTwentyThree } from "./schema-v23-migration.js";
 import { migrateVersionTwentyTwo } from "./schema-v22-migration.js";
@@ -112,7 +113,7 @@ import {
 
 export { FROZEN_LEGACY_V1_SCHEMA_SQL } from "./schema-definitions.js";
 
-export const COUNCIL_SCHEMA_VERSION = 24;
+export const COUNCIL_SCHEMA_VERSION = 25;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -483,6 +484,7 @@ const CANONICAL_MIGRATION_STEPS: readonly Readonly<{
   { version: 22, apply: (database) => { migrateVersionTwentyTwo(database, false); } },
   { version: 23, apply: (database) => { migrateVersionTwentyThree(database, false); } },
   { version: 24, apply: (database) => { migrateVersionTwentyFour(database, false); } },
+  { version: 25, apply: (database) => { migrateVersionTwentyFive(database, false); } },
 ];
 
 /**
@@ -704,6 +706,7 @@ export function assertCouncilSchema(database: DatabaseSync): void {
     [22, "task-pull-requests"],
     [23, "agent-reasoning-effort"],
     [24, "product-workflows"],
+    [25, "topic-cleanup"],
   ] as const;
   if (
     migrationRows.length !== expectedMigrations.length ||
@@ -711,7 +714,7 @@ export function assertCouncilSchema(database: DatabaseSync): void {
       migrationRows[index]?.version !== versionNumber ||
       migrationRows[index]?.name !== name)
   ) {
-    throw new Error("Council v24 迁移账本内容无效。");
+    throw new Error("Council v25 迁移账本内容无效。");
   }
   readCouncilDatabaseInstanceId(database);
   assertDatabaseIntegrity(database);
@@ -1371,6 +1374,10 @@ export async function migrateCouncilSchema(
       if (migratingVersion === 23) {
         migrateVersionTwentyFour(database);
         migratingVersion = 24;
+      }
+      if (migratingVersion === 24) {
+        migrateVersionTwentyFive(database);
+        migratingVersion = 25;
       }
       if (migratingVersion !== COUNCIL_SCHEMA_VERSION) {
         throw new Error("Council 数据库迁移版本链不连续。");

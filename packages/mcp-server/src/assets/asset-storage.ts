@@ -1,6 +1,6 @@
 /**
  * @input  依赖：AssetConfig（根目录、单文件/总配额）、CouncilDatabase 的未删除字节总量
- * @output 导出：AssetStorage（内容寻址写入、按相对路径读取、缩略图缓存路径、配额检查）与 assetExtension（MIME → 扩展名）
+ * @output 导出：AssetStorage（内容寻址写入、按相对路径读取、缩略图缓存路径、配额检查、回收独占文件）与 assetExtension（MIME → 扩展名）
  * @pos    资产字节的唯一落盘所有者：布局 <asset-root>/<sha256 前 2 位>/<sha256>.<ext>，
  *         缩略图缓存 <asset-root>/thumbnails/<sha256>.png；先写同目录临时文件再 rename，进程崩溃不留半截文件。
  *         存储相对路径只在仓储内部流转，绝不进入公开 DTO 或日志
@@ -9,7 +9,8 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
+import { lstatSync, mkdirSync, statSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { CouncilDatabase } from "../database.js";
 import type { AssetConfig } from "../types.js";
@@ -67,15 +68,25 @@ export class AssetStorage {
   }
 
   /** 内容寻址：目标已存在且大小一致视为同一内容，直接复用。 */
-  async write(sha256: string, mime: string, bytes: Uint8Array): Promise<string> {
+  write(sha256: string, mime: string, bytes: Uint8Array): string {
     const relativePath = this.relativePathFor(sha256, mime);
     const target = this.#absolute(relativePath);
-    const existing = await stat(target).catch(() => undefined);
+    const existing = statSync(target, { throwIfNoEntry: false });
     if (existing?.isFile() && existing.size === bytes.byteLength) {
       return relativePath;
     }
-    await this.#atomicWrite(target, bytes);
+    this.#atomicWrite(target, bytes);
     return relativePath;
+  }
+
+  removeContent(sha256: string, mime: string): void {
+    for (const relative of [this.relativePathFor(sha256, mime), this.thumbnailRelativePath(sha256)]) {
+      const file = this.#absolute(relative);
+      const parent = lstatSync(path.dirname(file), { throwIfNoEntry: false });
+      if (!parent) continue;
+      if (!parent.isDirectory()) throw new Error("资产文件夹类型已变化，已停止清理。");
+      rmSync(file, { force: true });
+    }
   }
 
   async read(relativePath: string): Promise<Buffer> {
@@ -109,19 +120,22 @@ export class AssetStorage {
     const scratch = path.join(path.dirname(target), `.${sha256}.${randomUUID()}.tmp.png`);
     return {
       scratch,
-      commit: () => rename(scratch, target),
+      commit: async () => this.database.withAssetWrite(() => {
+        if (this.database.hasAssetContent(sha256)) renameSync(scratch, target);
+        else rmSync(scratch, { force: true });
+      }),
       discard: () => rm(scratch, { force: true }),
     };
   }
 
-  async #atomicWrite(target: string, bytes: Uint8Array): Promise<void> {
-    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  #atomicWrite(target: string, bytes: Uint8Array): void {
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
     const temporary = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
     try {
-      await writeFile(temporary, bytes, { mode: 0o600, flag: "wx" });
-      await rename(temporary, target);
+      writeFileSync(temporary, bytes, { mode: 0o600, flag: "wx" });
+      renameSync(temporary, target);
     } catch (error) {
-      await rm(temporary, { force: true });
+      rmSync(temporary, { force: true });
       throw error;
     }
   }

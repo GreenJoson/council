@@ -14,7 +14,7 @@ import {
   MAX_ORCHESTRATION_PLAN_ROUNDS,
   MAX_ORCHESTRATION_STARTUP_SCAN,
 } from "../constants.js";
-import { isLoopbackHost, loadAssetConfig, loadClientConfigSettings } from "../config.js";
+import { isLoopbackHost, resolveGitCommand, resolveDelegationRoot, loadAssetConfig, loadClientConfigSettings } from "../config.js";
 import type { CouncilHttpConfig } from "../types.js";
 import { loadProjectFilePreviewConfig } from "../project-file-preview-config.js";
 
@@ -139,6 +139,8 @@ export function loadHttpConfig(env: NodeJS.ProcessEnv = process.env): CouncilHtt
     pullRequests: { command: parsed.data.COUNCIL_GH_COMMAND, intervalMs: parsed.data.COUNCIL_PR_SYNC_INTERVAL_MS, timeoutMs: parsed.data.COUNCIL_PR_TIMEOUT_MS },
     filePreview: loadProjectFilePreviewConfig(env),
     assets: loadAssetConfig(env, dataDir),
+    gitCommand: resolveGitCommand(env),
+    delegationWorktreeRoot: resolveDelegationRoot(env, dataDir),
     clientConfig: loadClientConfigSettings(env, dataDir),
     databasePath: path.join(dataDir, "council.sqlite3"),
     sqliteBusyTimeoutMs: parsed.data.COUNCIL_SQLITE_BUSY_TIMEOUT_MS,

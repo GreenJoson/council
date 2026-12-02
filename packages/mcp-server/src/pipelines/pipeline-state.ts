@@ -28,6 +28,8 @@ export class PipelineStateStore {
 
   constructor(readonly database: CouncilDatabase) {}
 
+  isBusy(id: string): boolean { return this.#locks.has(id); }
+
   /** 同一流水线的状态推进串行执行；不同流水线互不阻塞。fn 内不要再次申请同一把锁。 */
   async withLock<T>(pipelineId: string, fn: () => Promise<T> | T): Promise<T> {
     const previous = this.#locks.get(pipelineId) ?? Promise.resolve();

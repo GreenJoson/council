@@ -96,7 +96,7 @@ if (mode === "fresh") {
   const database = new DatabaseSync(databasePath);
   try {
     database.exec(`
-      DROP TABLE IF EXISTS workflow_rounds;
+      DROP TABLE IF EXISTS topic_cleanup_jobs; DROP TABLE IF EXISTS workflow_rounds;
       DROP TABLE IF EXISTS workflow_candidates;
       DROP TABLE IF EXISTS task_workers;
       DROP TABLE IF EXISTS task_teams;
@@ -182,7 +182,7 @@ if (mode === "fresh") {
   const database = new DatabaseSync(databasePath);
   try {
     database.exec(`
-      DROP TABLE IF EXISTS workflow_rounds;
+      DROP TABLE IF EXISTS topic_cleanup_jobs; DROP TABLE IF EXISTS workflow_rounds;
       DROP TABLE IF EXISTS workflow_candidates;
       DROP TABLE IF EXISTS task_workers;
       DROP TABLE IF EXISTS task_teams;

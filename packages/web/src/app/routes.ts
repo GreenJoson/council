@@ -27,7 +27,7 @@ export type WorkspaceView = (typeof WORKSPACE_VIEWS)[number];
  */
 export type WorkspaceRoute =
   | { view: "discussion"; topicId?: string; workflowId?: string; decisionId?: string }
-  | { view: "workflows" }
+  | { view: "workflows"; workflowId?: string }
   | { view: "tasks"; taskId?: string }
   | { view: "assets"; assetId?: string }
   | { view: "pipelines"; pipelineId?: string }
@@ -66,6 +66,8 @@ export function parseRoute(hash: string): WorkspaceRoute {
       if (id && tab === "decision" && decodeSegment(rawRound)) return {view:"discussion", topicId:id, decisionId:decodeSegment(rawRound)};
       if (id && tab === "workflow") return {view: "discussion", topicId: id, workflowId: decodeSegment(rawRound) ?? ""};
       return id ? { view: "discussion", topicId: id } : { view: "discussion" };
+    case "workflows":
+      return id ? { view: "workflows", workflowId: id } : { view: "workflows" };
     case "tasks":
       return id ? { view: "tasks", taskId: id } : { view: "tasks" };
     case "assets":
@@ -84,6 +86,7 @@ export function buildHash(route: WorkspaceRoute): string {
     const suffix = route.workflowId ? "/" + encodeURIComponent(route.workflowId) : "";
     return "#/discussion/" + encodeURIComponent(route.topicId) + "/workflow" + suffix;
   }
+  if (route.view === "workflows" && route.workflowId) return "#/workflows/" + encodeURIComponent(route.workflowId);
   const id = route.view === "discussion"
     ? route.topicId
     : route.view === "tasks"

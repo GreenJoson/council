@@ -5,7 +5,7 @@
  *         IngestFileInput、IngestBytesInput、IngestResult
  * @pos    资产入库的唯一入口：图像委派（C）收集产物、REST/MCP 导入、编辑器上传/粘贴图片都走这里，拒绝规则只有一份。
  *         拒绝符号链接与非普通文件，以文件头嗅探 MIME（不信扩展名），校验白名单、单文件与总配额；
- *         同项目同 sha256 只保留一行，命中时返回既有资产（软删除则恢复）。错误文案不含绝对路径
+ *         入库持有与永久回收共用的写锁，同项目同 sha256 只保留一行，命中时返回既有资产（软删除则恢复）。错误文案不含绝对路径
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -50,10 +50,6 @@ export interface IngestResult {
 function within(root: string, target: string): boolean {
   const rel = path.relative(root, target);
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return error instanceof Error && /UNIQUE constraint failed/u.test(error.message);
 }
 
 export class AssetIngestor {
@@ -148,23 +144,23 @@ export class AssetIngestor {
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
 
-    const existing = this.database.findAssetByContent(projectPath, sha256);
-    if (existing) {
-      if (existing.asset.deletedAt) {
-        // 恢复等于重新占用配额。
-        this.storage.assertQuota(existing.asset.byteSize);
+    return this.database.withAssetWrite(() => {
+      const existing = this.database.findAssetByContent(projectPath, sha256);
+      if (existing) {
+        if (existing.asset.deletedAt) {
+          // 恢复等于重新占用配额。
+          this.storage.assertQuota(existing.asset.byteSize);
+        }
+        // 文件可能被手工清理过：内容寻址，按需补写即可。
+        this.storage.write(sha256, existing.asset.mime, bytes);
+        const asset = existing.asset.deletedAt ? this.database.restoreAsset(existing.asset.id) : existing.asset;
+        return { asset, deduplicated: true };
       }
-      // 文件可能被手工清理过：内容寻址，按需补写即可。
-      await this.storage.write(sha256, existing.asset.mime, bytes);
-      const asset = existing.asset.deletedAt ? this.database.restoreAsset(existing.asset.id) : existing.asset;
-      return { asset, deduplicated: true };
-    }
 
-    this.storage.assertQuota(bytes.byteLength);
-    const storageRelPath = await this.storage.write(sha256, mime, bytes);
-    const dimensions = readImageDimensions(mime, bytes);
-    const prompt = input.prompt?.trim() ? input.prompt.trim().slice(0, MAX_ASSET_PROMPT_CHARS) : undefined;
-    try {
+      this.storage.assertQuota(bytes.byteLength);
+      const storageRelPath = this.storage.relativePathFor(sha256, mime);
+      const dimensions = readImageDimensions(mime, bytes);
+      const prompt = input.prompt?.trim() ? input.prompt.trim().slice(0, MAX_ASSET_PROMPT_CHARS) : undefined;
       const asset = this.database.insertAsset({
         projectPath,
         kind: assetKindForMime(mime),
@@ -177,15 +173,9 @@ export class AssetIngestor {
         ...(input.origin.actorId ? { actorId: input.origin.actorId } : {}),
         ...(prompt ? { prompt } : {}),
       });
+      this.storage.write(sha256, mime, bytes);
       return { asset, deduplicated: false };
-    } catch (error) {
-      // stdio MCP 与 HTTP 两个进程并发导入同一内容：输方读回赢方的行。
-      if (isUniqueViolation(error)) {
-        const winner = this.database.findAssetByContent(projectPath, sha256);
-        if (winner) return { asset: winner.asset, deduplicated: true };
-      }
-      throw error;
-    }
+    });
   }
 
   /**

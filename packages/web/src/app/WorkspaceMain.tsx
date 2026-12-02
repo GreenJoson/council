@@ -123,7 +123,7 @@ export function WorkspaceMain({
     case "assets":
       return <AssetsView key={workspace.project.id} assetId={route.assetId} revision={workspace} />;
     case "workflows":
-      return <ProductWorkflowView key={projectPath ?? workspace.project.id} workspace={workspace} projectPath={projectPath} attentionRevision={orch.orchestration?.revision}/>;
+      return <ProductWorkflowView key={JSON.stringify([projectPath ?? workspace.project.id, route.workflowId])} focusId={route.workflowId} workspace={workspace} projectPath={projectPath} attentionRevision={orch.orchestration?.revision}/>;
     case "pipelines":
       return (
         <PipelinesView key={workspace.project.id} pipelineId={route.pipelineId}

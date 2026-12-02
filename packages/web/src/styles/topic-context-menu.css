@@ -1,0 +1,106 @@
+.topic-list-item {
+  position: relative;
+}
+.topic-more {
+  position: absolute;
+  bottom: 4px;
+  right: 7px;
+  opacity: 0;
+}
+.topic-list-item:hover .topic-more,
+.topic-list-item:focus-within .topic-more {
+  opacity: 1;
+}
+@media (hover: none) {
+  .topic-more {
+    opacity: 1;
+  }
+}
+.topic-list-item:has(.topic-more:hover) .topic-progress {
+  visibility: hidden;
+}
+.topic-context-menu,
+.topic-purge-dialog {
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-small);
+}
+.topic-context-menu {
+  position: fixed;
+  z-index: 120;
+  min-width: 155px;
+  padding: 4px;
+}
+.topic-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.topic-context-menu button:focus-visible,
+.topic-context-menu button:hover {
+  outline: 0;
+  background: var(--color-surface-hover);
+}
+.topic-context-menu svg {
+  width: 15px;
+  height: 15px;
+}
+.topic-context-menu .purge-action {
+  margin-top: 3px;
+  border-top: 1px solid var(--control-border);
+  color: var(--color-danger);
+}
+.topic-purge-dialog {
+  width: min(420px, 92vw);
+  padding: 22px;
+}
+.topic-purge-dialog h2 {
+  margin: 0 0 6px;
+}
+.topic-purge-dialog p {
+  overflow-wrap: anywhere;
+}
+.topic-purge-dialog .purge-name {
+  font-weight: 600;
+}
+.topic-purge-dialog dl {
+  display: grid;
+  gap: 4px;
+  padding-block: 8px;
+  border-block: 1px solid var(--control-border);
+}
+.topic-purge-dialog dl div {
+  display: flex;
+  justify-content: space-between;
+}
+.topic-purge-dialog dd {
+  font-variant-numeric: tabular-nums;
+}
+.topic-purge-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.topic-purge-dialog footer button {
+  padding: 6px 12px;
+  border-radius: var(--radius-medium);
+  border: 1px solid var(--control-border);
+  background: var(--color-surface);
+  color: inherit;
+}
+.topic-purge-dialog .purge-confirm,
+.topic-purge-dialog [role="alert"] {
+  color: var(--color-danger);
+}
+.topic-purge-dialog button:disabled {
+  opacity: 0.5;
+}

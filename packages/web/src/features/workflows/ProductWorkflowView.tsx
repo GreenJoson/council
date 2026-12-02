@@ -46,8 +46,12 @@ export function ProductWorkflowView({
   const [selected, setSelected] = useState(focusId ?? "");
   const [link, setLink] = useState("");
   const [pool, setPool] = useState(false);
-  const href = (r: WorkflowRound) =>
-    buildHash({ view: "discussion", topicId: r.topicIds[0], workflowId: r.id });
+  function href(r: WorkflowRound) {
+    if (!r.topicIds.length) return buildHash({ view: "workflows", workflowId: r.id });
+    // 立项与列表刷新异步到达；目标议题可选后再开放跳转，避免旧选题覆盖链接。
+    const topic = r.topicIds.find((id) => workspace.topics.some((item) => item.id === id));
+    return topic ? buildHash({ view: "discussion", topicId: topic, workflowId: r.id }) : undefined;
+  }
   const linked = board?.rounds.filter((r) => !topicId || r.topicIds.includes(topicId)) ?? [];
   const round = linked.find((r) => r.id === selected) ?? linked[0];
   const available =
@@ -290,7 +294,7 @@ export function ProductWorkflowView({
               )}
             />
           )}
-          {topicId && round && (
+          {round && (topicId || round.id === focusId) && (
             <WorkflowRoundView
               key={round.id}
               round={round}

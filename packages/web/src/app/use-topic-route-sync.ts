@@ -57,6 +57,10 @@ export function useTopicRouteSync({
   // 选题 → hash（replace，不新增历史条目）。也随 hash 变化重跑：hash 指向不存在的议题、
   // 或 #/discussion 不带 id 时，就地改写为当前实际选中的议题
   useEffect(() => {
+    if (route.view === "discussion" && routeTopicId && workspace && !workspace.topics.length) {
+      navigate({ view: "discussion" }, { replace: true });
+      return;
+    }
     if (route.view !== "discussion" || !activeTopicId) {
       return;
     }
@@ -66,7 +70,7 @@ export function useTopicRouteSync({
     if (routeTopicId !== activeTopicId) {
       navigate({ view: "discussion", topicId: activeTopicId }, { replace: true });
     }
-  }, [activeTopicId, route.view, routeTopicId]);
+  }, [activeTopicId, route.view, routeTopicId, workspaceReady]);
 
   /** 架构档案、决策记录、待处理和侧栏议题列表共用：切回议题视图并选中该议题 */
   function openTopic(topicId: string): void {

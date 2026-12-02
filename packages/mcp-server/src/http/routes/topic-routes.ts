@@ -1,6 +1,6 @@
 /**
  * @input  依赖：HttpRouteContext（HTTP 配置、CouncilDatabase、可选编排服务、项目文件预览服务）、项目路径规范化、Zod schema 与统一响应
- * @output 导出：注册议题列表/详情/创建/更正/关闭、项目文件只读预览（HTML 附页面视图地址）、在系统浏览器中打开项目 HTML、项目图片出站、消息发布（自动关联正文引用的资产库图片）
+ * @output 导出：注册议题列表/详情/创建/更正/关闭/预览与永久删除、项目文件只读预览（HTML 附页面视图地址）、在系统浏览器中打开项目 HTML、项目图片出站、消息发布（自动关联正文引用的资产库图片）
  *         与决策记录/接受 REST 的 registerTopicRoutes
  * @pos    WebUI 与桌面壳访问议题 canonical 内容数据的 HTTP 路由模块；桌面模式人类消息经 Rust 直写 SQLite 不经这里，
  *         其资产关联由前端发布后补调资产链接接口
@@ -8,6 +8,10 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import path from "node:path";
+import { z } from "zod/v4";
+import { AssetStorage } from "../../assets/asset-storage.js";
+import { loadAssetConfig, resolveGitCommand, resolveDelegationRoot } from "../../config.js";
 import type { Express } from "express";
 import { linkReferencedAssets } from "../../assets/asset-references.js";
 import { logger } from "../../logger.js";
@@ -30,6 +34,35 @@ import { parse, type HttpRouteContext } from "./context.js";
 
 export function registerTopicRoutes(app: Express, context: HttpRouteContext): void {
   const { config, database, orchestration, projectFiles, fileView } = context;
+
+  const directory = path.dirname(config.databasePath);
+  const cleanup = {
+    gitCommand: config.gitCommand ?? resolveGitCommand({}),
+    root: config.delegationWorktreeRoot ?? resolveDelegationRoot({}, directory),
+    pipelineBusy: (id: string, tasks: string[]) => orchestration?.pipelines?.isTopicBusy(id, tasks) ?? false,
+    storage: new AssetStorage(config.assets ?? loadAssetConfig({}, directory), database),
+  };
+  for (const id of database.topicDeletion.pending()) {
+    try {
+      database.topicDeletion.finish(id, cleanup);
+    } catch {
+      logger.warn("topic-cleanup", "上次删除的文件仍待回收，将在下次启动时重试。");
+    }
+  }
+  app.get("/api/v1/topics/:topicId/deletion", (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    response.set("Cache-Control", "no-store");
+    sendSuccess(response, database.topicDeletion.preview(topicId, cleanup));
+  });
+  app.delete("/api/v1/topics/:topicId", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    const { token } = parse(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/u) }).strict(), request.body);
+    if (orchestration && database.topicDeletion.needsRuntimeClose(topicId, token, cleanup)) {
+      await orchestration.closeTopicRuntimeBindings(topicId, "topic-deleted");
+    }
+    database.topicDeletion.remove(topicId, token, cleanup);
+    sendSuccess(response, { deleted: true });
+  });
 
   app.get("/api/v1/topics", (request, response) => {
     const query = parse(listTopicsQuerySchema, request.query);

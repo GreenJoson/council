@@ -4,6 +4,7 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `topic-workspace-cleanup.ts` | 工作区回收 | 核对委派目录、Git 注册和所有权，注销并移除专属工作区 |
 | `deepseek-delegation.ts` | 委派运行时 | 在委派目录中启动 DeepSeek Harness ACP 会话，按阶段传入权限和凭据并回收进程 |
 | `delegation-checkpoint.ts` | 检查点协议 | 私有指令与进度、公开白名单投影 |
 | `delegation-runtime-stage.ts` | 阶段执行 | 独立预算、早期会话与进度持久化，仅只读瞬态故障有界重试 |

@@ -137,7 +137,7 @@ export class PipelineService {
   /** 单次图像委派能入库的张数（COUNCIL_CODEX_IMAGE_MAX_OUTPUTS）；人工确认的 brief 合计不得超过。 */
   readonly #maxImageOutputs: number;
   /** 同一条消息的派活串行执行：连点两下只起一条。 */
-  readonly #dispatching = new Map<string, Promise<PipelineDispatchResult>>();
+  readonly #dispatching = new Map<string, {topicId: string; run: Promise<PipelineDispatchResult>}>();
 
   constructor(deps: {
     database: CouncilDatabase;
@@ -300,15 +300,20 @@ export class PipelineService {
   // │ 从讨论消息派活                                            │
   // └───────────────────────────────────────────────────────────┘
 
+  isTopicBusy(topicId: string, taskIds: string[]): boolean {
+    return [...this.#dispatching.values()].some(entry => entry.topicId === topicId)
+      || taskIds.some(id => this.#store.isBusy(id));
+  }
+
   /**
    * 讨论 Agent 只读，派活方案以 council-dispatch 尾块留在消息里；人点按钮才执行。
    * 一律从数据库里的消息正文重新解析，前端只传 id——卡片上看到的就是要执行的。
    */
   async dispatchFromMessage(input: { topicId: string; messageId: string; actorId: string }): Promise<PipelineDispatchResult> {
     const pending = this.#dispatching.get(input.messageId);
-    if (pending) return await pending;
+    if (pending) return await pending.run;
     const run = this.#dispatchFromMessage(input).finally(() => this.#dispatching.delete(input.messageId));
-    this.#dispatching.set(input.messageId, run);
+    this.#dispatching.set(input.messageId, {topicId:input.topicId, run});
     return await run;
   }
 
@@ -369,6 +374,8 @@ export class PipelineService {
       if (error instanceof PipelineProtocolError) throw new CouncilValidationError(error.message);
       throw error;
     }
+    // 参考图异步导入期间来源可能被另一个服务删除，写入派活树前复核。
+    this.#database.getMessage(message.id);
     const task = this.#createTask(projectPath, document, input.actorId, { numberDuplicates: true });
     const confirmedBrief = brief;
     const snapshot = await this.#store.withLock(task.id, async () => {

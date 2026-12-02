@@ -25,7 +25,7 @@ function downgradeTaskTablesToV17(raw: DatabaseSync): void {
     ALTER TABLE agent_definitions DROP COLUMN memory_checkpoint;
     ALTER TABLE agent_definitions DROP COLUMN reasoning_effort;
     DROP TABLE discussion_group_members;
-    DROP TABLE workflow_rounds;
+    DROP TABLE topic_cleanup_jobs; DROP TABLE workflow_rounds;
     DROP TABLE workflow_candidates;
     DROP TABLE task_workers;
     DROP TABLE task_teams;

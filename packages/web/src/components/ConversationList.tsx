@@ -2,7 +2,7 @@
  * @input  依赖：界面语言、app/routes 的 WorkspaceRoute/buildHash、议题摘要（含实施完成度）、任务与流水线列表、桌面设置、
  *         components/ImplementationProgress 的任务状态文案、features/tasks 与 features/pipelines 的文案表、StatusBadge
  * @output 导出：ConversationList —— V2 壳的会话列表栏：项目切换菜单、⌘K 搜索、全部/议题/任务/流水线分段筛选、
- *         议题行（时间与完成度左右分列，未拆分实施项时不渲染徽标）、任务/流水线行（hash 链接）、新建议题入口与手机端关闭
+ *         议题行及其右键操作菜单（打开、复制与预览删除范围）、任务/流水线行（hash 链接）、新建议题入口与手机端关闭
  * @pos    把原顶栏的项目菜单与搜索、原侧栏的议题列表合并为一个「会话流」；任务/流水线 chip 直接切主区路由，
  *         全部/议题只过滤本栏并在其他视图下带回讨论视图；跨视图切换只回调路由对象，由 App 壳写 hash
  *
@@ -15,6 +15,7 @@ import {
   Database,
   FolderOpen,
   ListTodo,
+  MoreHorizontal,
   Plus,
   Search,
   SearchX,
@@ -32,6 +33,8 @@ import type { ProjectActivity, WorkItemDelegation } from "../types/orchestration
 import type { PipelineSummary } from "../types/pipelines";
 import { isDelegationPaused } from "./DelegationExecutionProgress";
 import { WORK_ITEM_STATUS_LABELS } from "./ImplementationProgress";
+import { TopicContextMenu, type TopicMenuAnchor } from "./TopicContextMenu";
+import type { CouncilRepository } from "../data/repository";
 import { StatusBadge } from "./presentation";
 
 type StreamFilter = "all" | "topics" | "tasks" | "pipelines";
@@ -47,6 +50,8 @@ const streamFilterOptions: { id: StreamFilter; label: string }[] = [
 const STREAM_PREVIEW_LIMIT = 5;
 
 export interface ConversationListProps {
+  repository: CouncilRepository;
+  notify: (message: string) => void;
   project: ProjectSummary;
   topics: TopicSummary[];
   activity?: ProjectActivity;
@@ -133,6 +138,8 @@ function TopicProgressPill({
 }
 
 export function ConversationList({
+  repository,
+  notify,
   project,
   topics,
   activity,
@@ -155,6 +162,11 @@ export function ConversationList({
 }: ConversationListProps) {
   const { t } = useI18n();
   // 任务/流水线 chip 由路由决定；全部/议题是本栏自己的过滤状态
+  const [menu, setMenu] = useState<TopicMenuAnchor | null>(null);
+  function openRowMenu(topic: TopicSummary, trigger: HTMLElement, position?: { x: number; y: number }) {
+    const box = trigger.getBoundingClientRect();
+    setMenu({ topic, trigger, x: position?.x ?? box.left, y: position?.y ?? box.bottom });
+  }
   const [localFilter, setLocalFilter] = useState<"all" | "topics">("all");
   const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
   const projectShellRef = useRef<HTMLDivElement>(null);
@@ -390,11 +402,23 @@ export function ConversationList({
             <Workflow size={14}/><span>{t("素材流水线")} · {pipelines.length}</span></a></div>}
           {showsTopics
             ? rankedTopics.map(({ topic, job, rank }) => (
-              <div role="listitem" key={`topic:${topic.id}`}>
+              <div role="listitem" className="topic-list-item" key={`topic:${topic.id}`}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  const trigger = event.currentTarget.querySelector("button");
+                  if (trigger) openRowMenu(topic, trigger, { x: event.clientX, y: event.clientY });
+                }}>
                 <button
                   className={`topic-row ${topic.id === selectedTopicId ? "selected" : ""}`}
                   aria-current={route.view === "discussion" && topic.id === selectedTopicId ? "page" : undefined}
                   type="button"
+                  aria-haspopup="menu"
+                  onKeyDown={(event) => {
+                    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                      event.preventDefault();
+                      openRowMenu(topic, event.currentTarget);
+                    }
+                  }}
                   onClick={() => {
                     onSelectTopic(topic.id);
                     onClose();
@@ -405,6 +429,10 @@ export function ConversationList({
                     : <StatusBadge status={topic.status} />}
                   <span className="topic-updated">{topic.updatedLabel}</span>
                   <TopicProgressPill progress={topic.workItemProgress} />
+                </button>
+                <button type="button" className="icon-button topic-more" aria-label={t("议题操作：{name}", { name: topic.title })}
+                  aria-haspopup="menu" onClick={(event) => openRowMenu(topic, event.currentTarget)}>
+                  <MoreHorizontal size={15} />
                 </button>
               </div>
             ))
@@ -477,6 +505,8 @@ export function ConversationList({
           ) : null}
         </div>
       </div>
+      {menu && <TopicContextMenu key={menu.topic.id} anchor={menu} repository={repository} notify={notify}
+        onOpen={(id) => { onSelectTopic(id); onClose(); }} onClose={() => setMenu(null)} />}
     </aside>
   );
 }

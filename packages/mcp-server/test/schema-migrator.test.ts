@@ -292,7 +292,7 @@ async function createCanonicalV2Database(databasePath: string): Promise<void> {
   const database = new DatabaseSync(databasePath);
   try {
     database.exec(`
-      DROP TABLE IF EXISTS workflow_rounds;
+      DROP TABLE IF EXISTS topic_cleanup_jobs; DROP TABLE IF EXISTS workflow_rounds;
       DROP TABLE IF EXISTS workflow_candidates;
       DROP TABLE IF EXISTS task_workers;
       DROP TABLE IF EXISTS task_teams;
@@ -385,7 +385,7 @@ async function createCanonicalV2Database(databasePath: string): Promise<void> {
 
 /** 当前库机械回退到 v13 以前时，必须连同委派表和 Agent 新列一起移除；v19 资产表、v20 团队表外键指向委派表，先删。 */
 function downgradeAgentDefinitionsBeforeVersionFourteen(database: DatabaseSync): void {
-  database.exec("DROP TABLE IF EXISTS workflow_rounds; DROP TABLE IF EXISTS workflow_candidates;");
+  database.exec("DROP TABLE IF EXISTS topic_cleanup_jobs; DROP TABLE IF EXISTS workflow_rounds; DROP TABLE IF EXISTS workflow_candidates;");
   database.exec(`
     DROP TABLE IF EXISTS task_workers;
     DROP TABLE IF EXISTS task_teams;
@@ -922,6 +922,7 @@ test("v10 起链式升级到当前版本且保留既有议题与决策", async (
           { version: 22, name: "task-pull-requests" },
           { version: 23, name: "agent-reasoning-effort" },
           { version: 24, name: "product-workflows" },
+          { version: 25, name: "topic-cleanup" },
         ],
       );
     } finally {
@@ -1958,8 +1959,9 @@ test("账本/user_version 不一致及未来版本均 fail closed", async () => 
         (22, 'task-pull-requests', '2026-01-22T00:00:00.000Z'),
         (23, 'agent-reasoning-effort', '2026-01-23T00:00:00.000Z'),
         (24, 'product-workflows', '2026-01-24T00:00:00.000Z'),
-        (25, 'future', '2026-01-21T00:00:00.000Z');
-      PRAGMA user_version = 25;
+        (25, 'topic-cleanup', '2026-01-25T00:00:00.000Z'),
+        (26, 'future', '2026-01-21T00:00:00.000Z');
+      PRAGMA user_version = 26;
     `);
     futureDatabase.close();
     await assert.rejects(

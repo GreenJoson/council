@@ -172,7 +172,7 @@ export default function App() {
         onNavigate={navigate} onOpenTopics={() => setIsTopicsOpen(true)}
         onOpenPreferences={() => setIsPreferencesOpen(true)}
         onOpenSettings={() => setIsModelRouterOpen(true)} />
-      <ConversationList project={workspace.project} topics={visibleTopics} activity={orch.orchestration?.activity} tasks={taskStream.tasks} latestDelegations={taskStream.latestDelegations}
+      <ConversationList key={desktopSettings?.currentProjectPath ?? workspace.project.id} repository={repository} notify={setToastMessage} project={workspace.project} topics={visibleTopics} activity={orch.orchestration?.activity} tasks={taskStream.tasks} latestDelegations={taskStream.latestDelegations}
         pipelines={pipelineStream.pipelines} route={route} selectedTopicId={selectedTopic?.id ?? ""}
         isOpen={isTopicsOpen} searchQuery={searchQuery} desktopSettings={desktopSettings ?? undefined}
         onSearchChange={setSearchQuery} onNavigate={navigate} onSelectTopic={openTopic}

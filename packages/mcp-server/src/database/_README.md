@@ -4,6 +4,7 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `topic-deletion.ts` | 永久删除 | 计算议题范围、共享引用与活动任务，在事务中删除记录并登记可重试的文件回收清单 |
 | `context.ts` | 契约 | `DatabaseContext`（连接、BEGIN IMMEDIATE 事务、可信 actorId/alias 解析）与 `TopicLookup`（议题存在性窄接口），由 `../database.ts` 构造期实现并注入 |
 | `rows.ts` | 纯映射 | topics/messages/decisions/work_items/assets/asset_links/actor_identities 等行接口，行 → 领域对象映射，实施项叶子完成度汇总与父状态派生规则；快照与索引身份不一致直接抛错 |
 | `topic-repository.ts` | 议题仓储 | alias/actorId 建题、显式并发令牌的议题更正、仍有活动圆桌/会话/委派即拒绝的安全关闭、单题读取、详情聚合（就地汇总完成度）与带完成度的分页列表 |

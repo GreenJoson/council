@@ -51,7 +51,9 @@ const DEFAULT_TOOL_LOOP_MAX_STEPS = 12;
 const DEFAULT_TOOL_LOOP_MAX_CONTEXT_CHARS = 120_000;
 const DEFAULT_TOOL_LOOP_MAX_FILE_BYTES = 1_048_576;
 const DEFAULT_TOOL_LOOP_MAX_SCAN_FILES = 5_000;
-const DEFAULT_GIT_COMMAND = "git";
+export function resolveGitCommand(env: NodeJS.ProcessEnv): string {
+  return env.COUNCIL_GIT_COMMAND?.trim() || "git";
+}
 const DEFAULT_GIT_DIFF_TIMEOUT_MS = 15_000;
 const DEFAULT_GIT_DIFF_KILL_GRACE_MS = 1_000;
 const DEFAULT_GIT_DIFF_MAX_FILES = 200;
@@ -333,17 +335,22 @@ function resolveCodexHome(env: NodeJS.ProcessEnv): string {
   return path.join(homedir(), ".codex");
 }
 
+export function resolveDelegationRoot(env: NodeJS.ProcessEnv, dataDir: string): string {
+  const delegationWorktreeRoot = env.COUNCIL_DELEGATION_WORKTREE_ROOT?.trim()
+    || path.join(dataDir, "delegated-worktrees");
+  if (!path.isAbsolute(delegationWorktreeRoot)) {
+    throw new Error("COUNCIL_DELEGATION_WORKTREE_ROOT 必须是绝对路径。");
+  }
+  return path.resolve(delegationWorktreeRoot);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CouncilConfig {
   const dataDir = requireEnv("COUNCIL_DATA_DIR", env);
   if (!path.isAbsolute(dataDir)) {
     throw new Error("COUNCIL_DATA_DIR 必须是绝对路径。");
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const delegationWorktreeRoot = env.COUNCIL_DELEGATION_WORKTREE_ROOT?.trim()
-    || path.join(dataDir, "delegated-worktrees");
-  if (!path.isAbsolute(delegationWorktreeRoot)) {
-    throw new Error("COUNCIL_DELEGATION_WORKTREE_ROOT 必须是绝对路径。");
-  }
+  const delegationWorktreeRoot = resolveDelegationRoot(env, dataDir);
   mkdirSync(delegationWorktreeRoot, { recursive: true, mode: 0o700 });
 
   const model = env.COUNCIL_CLAUDE_MODEL?.trim();
@@ -456,7 +463,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CouncilConfig 
       env,
       DEFAULT_TOOL_LOOP_MAX_SCAN_FILES,
     ),
-    gitCommand: env.COUNCIL_GIT_COMMAND?.trim() || DEFAULT_GIT_COMMAND,
+    gitCommand: resolveGitCommand(env),
     gitDiffTimeoutMs: parseOptionalTimer(
       "COUNCIL_GIT_DIFF_TIMEOUT_MS",
       env,

@@ -1873,6 +1873,58 @@ with sync_playwright() as playwright:
     verify_client_config(api_request, api_expect_error)
     verify_product_workflow(page, WEB_URL, PROJECT_PATH, api_request, api_expect_error)
 
+    # 从未选中的议题右键删除，核对派活树、真实生图目录和资产文件的共享边界。
+    title = "右键清理验收"
+    purge_id = api_request("POST", "/api/v1/topics", {
+        "title": title, "question": "验证资源所有权", "projectPath": PROJECT_PATH, "constraints": [],
+    })["id"]
+    private = api_upload(upload_path, tiny_png((75, 116, 202)), "image/png")[1]
+    original = Path(PROJECT_PATH) / "docs/logo.png"
+    msg = api_request("POST", f"/api/v1/topics/{purge_id}/messages", {
+        "kind": "note", "content": dispatch_message["content"] + "\n",
+    })
+    api_request("POST", f"/api/v1/topics/{purge_id}/messages", {"kind":"note", "content":
+        f"![专属](council-asset:{private['id']}) ![共享](council-asset:{composer_asset_id})"})
+    pid = api_request("POST", "/api/v1/pipelines/dispatch", {"topicId":purge_id, "messageId":msg["id"]})["pipeline"]["task"]["id"]
+    tree = wait_pipeline(pid, waiting_at("select"), "待删除的派活树产出图片", timeout=120)
+    task_ids = [pid, *(child["id"] for child in tree["children"])]
+    DELETED_TASK_IDS.update(task_ids)
+    data_dir = Path(os.environ["COUNCIL_DATA_DIR"])
+    dirs = [data_dir / "delegated-worktrees" / d["id"] for child in tree["children"]
+            for d in api_request("GET", f"/api/v1/tasks/{child['id']}/delegations") if d["kind"] == "image"]
+    image = data_dir / "assets" / private["sha256"][:2] / (private["sha256"] + ".png")
+    assert dirs and all(directory.is_dir() for directory in dirs) and image.is_file()
+    page.goto(f"{WEB_URL}#/discussion/{topic_id}", wait_until="domcontentloaded")
+    row = page.locator(".topic-row", has_text=title)
+    row.click(button="right")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=WEB_ORIGIN)
+    page.get_by_role("menuitem", name="复制标题", exact=True).click()
+    assert page.evaluate("navigator.clipboard.readText()") == title
+    row.click(button="right")
+    page.get_by_role("menuitem", name="复制问题正文", exact=True).click()
+    assert page.evaluate("navigator.clipboard.readText()") == "验证资源所有权"
+    row.click(button="right")
+    page.get_by_role("menuitem", name="删除议题", exact=True).click()
+    dialog = page.get_by_role("dialog", name="删除议题？")
+    dialog.get_by_role("button", name="取消").click()
+    assert image.is_file()
+    old = api_request("GET", f"/api/v1/topics/{purge_id}/deletion")
+    api_request("POST", f"/api/v1/topics/{purge_id}/messages", {"kind":"note","content":"预览后新增的消息"})
+    api_expect_error("DELETE", f"/api/v1/topics/{purge_id}", 409, {"token":old["token"]})
+    row.click(button="right")
+    page.get_by_role("menuitem", name="删除议题", exact=True).click()
+    dialog.get_by_role("button", name="永久删除").click()
+    row.wait_for(state="detached")
+    page.get_by_text("议题及专属文件已删除", exact=True).wait_for()
+    assert page.url.endswith(topic_id)
+    api_expect_error("GET", f"/api/v1/topics/{purge_id}", 404)
+    api_expect_error("GET", f"/api/v1/pipelines/{pid}", 404)
+    api_expect_error("GET", f"/api/v1/assets/{private['id']}", 404)
+    assert not image.exists() and all(not directory.exists() for directory in dirs)
+    assert original.is_file() and api_request("GET", f"/api/v1/assets/{composer_asset_id}")["id"] == composer_asset_id
+    print("议题右键删除、过期预览、共享附件和工作区回收验收通过")
+
+
     assert not console_errors, console_errors
     page.close()
     browser.close()

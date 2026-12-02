@@ -1,6 +1,6 @@
 /**
  * @input  依赖：schema-migrator 的逐版本权威重放与已发布版本指纹
- * @output 验证：v2–v24 已发布迁移文本不可改、新版本必须补指纹、v5 为纯数据迁移
+ * @output 验证：v2–v25 已发布迁移文本不可改、新版本必须补指纹、v5 为纯数据迁移
  * @pos    把「已落库的迁移 DDL 冻结」从口头规则变成会红的测试
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -48,6 +48,7 @@ const FROZEN_SCHEMA_DIGESTS: ReadonlyMap<number, string> = new Map([
   [22, "3f538b10e55d38ac7029d037438046efc2d6bc0dca64bc4ca3bcdc768227f986"],
   [23, "386924e4fe264aa8dd7bf23a52678543cf3e53ccbc0cc8a0e7b5be2790e4779d"],
   [24, "516b125614a32951a7d9f83a85e25177988982279912393566191883f54a830e"],
+  [25, "0f069a119cc08fc1079025ccf55a262bbc9f5451604db01f99fb6e169fa8d01e"],
 ]);
 
 test("已发布迁移的 schema 文本被冻结", () => {

@@ -64,6 +64,7 @@ import {
   type RevisionRow,
   type SessionRow,
 } from "./database/rows.js";
+import { TopicDeletion } from "./database/topic-deletion.js";
 import { TopicRepository } from "./database/topic-repository.js";
 import { WorkflowStore } from "./workflows/workflow-store.js";
 import { WorkItemRepository } from "./database/work-item-repository.js";
@@ -75,6 +76,7 @@ export interface CouncilRevisions {
 }
 
 export class CouncilDatabase {
+  readonly topicDeletion: TopicDeletion;
   readonly workflows: WorkflowStore;
   readonly #database: DatabaseSync;
   readonly #topics: TopicRepository;
@@ -115,6 +117,7 @@ export class CouncilDatabase {
       activeActorById: (actorId) => this.#activeActorById(actorId),
       resolveActorAlias: (alias) => this.resolveActorAlias(alias),
     };
+    this.topicDeletion = new TopicDeletion(context);
     this.workflows = new WorkflowStore(context, (title, question, projectPath) =>
       this.#topics.insertInTransaction({title, question, projectPath, constraints: [], actorId: "human"}).id);
     const topics: TopicLookup = { get: (topicId) => this.#topics.get(topicId) };
@@ -466,6 +469,14 @@ export class CouncilDatabase {
 
   totalActiveAssetBytes(): number {
     return this.#assets.totalActiveBytes();
+  }
+
+  withAssetWrite<T>(operation: () => T): T {
+    return this.#transaction(operation);
+  }
+
+  hasAssetContent(sha256: string): boolean {
+    return Boolean(this.#database.prepare("SELECT 1 FROM assets WHERE sha256=? LIMIT 1").get(sha256));
   }
 
   insertAsset(record: NewAssetRecord): Asset {
