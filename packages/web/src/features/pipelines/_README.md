@@ -13,7 +13,7 @@
 | `PipelineReviews.tsx` | 复盘 | 复盘记录按轮折叠（默认只展开最新一轮），轮标题显示通过/返工与需修改项数；区块内搜索交付物 id、问题与改法，命中轮自动展开、未命中轮隐藏 |
 | `StageControls.tsx` | 操作 | brief 等人 → BriefEditor 编辑 `draftBrief` 后确认；select 等人 → AssetCompare 勾选 1–3 张后选定；failed → 恢复；未结束 → 两步确认取消 |
 | `AssetCompare.tsx` | 对比 | select 候选图 2/3 列并排（窄屏单列），逐个 `getAsset` 读元数据，点击 Lightbox 看原图，勾选回传 |
-| `PipelineCreateDialog.tsx` | 新建 | 原生 `<dialog>`：模板单选、目标、每行一条的约束、最多 8 张参考图、各阶段 Agent（默认留空 = 服务端默认，出图只列具备 `image_generate` 的可用 Agent） |
+| `PipelineCreateDialog.tsx` | 新建 | 原生 `<dialog>`：模板单选、目标旁可调用统一 MediaRepository 做 AI 提示词润色并确认写回、每行一条的约束、最多 8 张参考图、各阶段 Agent |
 | `use-pipelines.ts` | 状态 | 列表读取与 limitation；导出 `useLocalChangeTick`（订阅 mock 仓储 `watchLocalChanges`） |
 | `use-pipeline-detail.ts` | 状态 | 详情读取与四个写操作：统一带父任务 `version`，返回详情就地替换，409 标记 conflict 并重读 |
 | `pipeline-labels.ts` | 文案 | 模板/阶段/阶段状态/分组中文文案（即 i18n 键）、分组函数与时间格式化 |

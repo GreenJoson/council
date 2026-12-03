@@ -43,6 +43,8 @@ import { eventsQuerySchema } from "./schemas.js";
 import { parse, type HttpRouteContext } from "./routes/context.js";
 import { registerSettingsRoutes } from "./routes/settings-routes.js";
 import { registerClientConfigRoutes } from "./routes/client-config-routes.js";
+import { createMediaStudioService, registerMediaRoutes } from "./routes/media-routes.js";
+import { MediaRateLimitError, type MediaStudioService } from "../media/media-job-manager.js";
 import { registerTopicRoutes } from "./routes/topic-routes.js";
 import { registerWorkItemRoutes } from "./routes/work-item-routes.js";
 import { registerTaskRoutes } from "./routes/task-routes.js";
@@ -113,6 +115,10 @@ function createErrorMiddleware(): ErrorRequestHandler {
       sendError(response, 400, error.message);
       return;
     }
+    if (error instanceof MediaRateLimitError) {
+      sendError(response, 429, error.message);
+      return;
+    }
     if (error instanceof OrchestrationConfigError) {
       sendError(response, 400, error.message);
       return;
@@ -156,6 +162,7 @@ export interface CouncilHttpAppBundle {
   app: express.Express;
   events: RevisionEventStream;
   fileView: ProjectFileViewServer;
+  mediaStudio: MediaStudioService;
 }
 
 export function createCouncilHttpApp(
@@ -220,8 +227,11 @@ export function createCouncilHttpApp(
 
   // 路由模块的注册顺序与拆分前的内联顺序一致，Express 按注册顺序匹配。
   const context: HttpRouteContext = { config, database, orchestration, projectFiles, fileView };
+  const mediaStudio = createMediaStudioService(context);
+  orchestration?.attachMediaStudio(mediaStudio);
   registerSettingsRoutes(app, context);
   registerClientConfigRoutes(app, context);
+  registerMediaRoutes(app, mediaStudio);
   registerTopicRoutes(app, context);
   registerWorkItemRoutes(app, context);
   registerTaskRoutes(app, context);
@@ -241,5 +251,5 @@ export function createCouncilHttpApp(
   });
   app.use(createErrorMiddleware());
 
-  return { app, events, fileView };
+  return { app, events, fileView, mediaStudio };
 }

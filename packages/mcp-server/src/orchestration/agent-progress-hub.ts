@@ -68,12 +68,13 @@ export class AgentProgressHub implements RuntimeEventSink {
       }
       return;
     }
-    if (
-      event.type === "turn.completed"
-      || event.type === "turn.failed"
-      || event.type === "turn.aborted"
-    ) {
+    if (event.type === "turn.completed") {
       this.complete(meta);
+      return;
+    }
+    if (event.type === "turn.failed" || event.type === "turn.aborted") {
+      this.reset(meta);
+      this.#drafts.delete(meta.runId);
     }
   }
 

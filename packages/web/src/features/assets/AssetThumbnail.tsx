@@ -7,7 +7,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { Box, FileArchive, FileText, ImageOff } from "lucide-react";
+import { Box, FileArchive, FileText, Film, ImageOff } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import type { AssetRepository } from "../../data/assets/asset-repository";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -16,6 +16,7 @@ import { ASSET_KIND_LABELS } from "./asset-labels";
 
 const PLACEHOLDER_ICONS: Record<AssetKind, ComponentType<{ size?: number }>> = {
   image: ImageOff,
+  video: Film,
   model3d: Box,
   document: FileText,
   archive: FileArchive,

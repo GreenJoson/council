@@ -4,7 +4,7 @@
  * @output 导出：WorkspaceMain —— 会话列表右侧的主区域，按路由渲染待处理/架构档案/决策记录/任务（列表或详情，传入内容与编排 revision）/资产库（网格或详情，传入内容 revision）/流水线（列表或详情，传入内容与编排 revision）/
  *         议题讨论（含右栏「上下文」检查器：桌面端可由讨论头部收起，收起后不渲染；≤1260px 由讨论头部按钮作为抽屉打开；
  *         约束/证据/备选区块的展开状态由 hooks/useInspectorSections 持有并透传）或空工作区；
- *         讨论头部与编辑器的派任务/起流水线入口只回调草稿，由 App 壳打开对话框；消息派活卡的起流水线回调同样交给 App 壳
+ *         向资产库、产品工作流与讨论决策视觉化入口透传当前可用 Agent；讨论头部与编辑器的派任务/起流水线入口只回调草稿，由 App 壳打开对话框
  * @pos    App 壳的视图分发层，只做路由 → 组件与 props 接线，不持有业务状态
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -121,9 +121,10 @@ export function WorkspaceMain({
           onOpenTopic={onOpenTopic} />
       );
     case "assets":
-      return <AssetsView key={workspace.project.id} assetId={route.assetId} revision={workspace} />;
+      return <AssetsView key={workspace.project.id} assetId={route.assetId} revision={workspace}
+        agents={orch.orchestration?.capabilities?.adapters ?? []} />;
     case "workflows":
-      return <ProductWorkflowView key={JSON.stringify([projectPath ?? workspace.project.id, route.workflowId])} focusId={route.workflowId} workspace={workspace} projectPath={projectPath} attentionRevision={orch.orchestration?.revision}/>;
+      return <ProductWorkflowView key={JSON.stringify([projectPath ?? workspace.project.id, route.workflowId])} focusId={route.workflowId} workspace={workspace} projectPath={projectPath} attentionRevision={orch.orchestration?.revision} agents={orch.orchestration?.capabilities?.adapters ?? []}/>;
     case "pipelines":
       return (
         <PipelinesView key={workspace.project.id} pipelineId={route.pipelineId}

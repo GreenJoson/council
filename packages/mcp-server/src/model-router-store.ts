@@ -197,6 +197,7 @@ export class ModelRouterStore {
     this.#database = new DatabaseSync(databasePath);
     try {
       this.#database.exec("PRAGMA foreign_keys = ON;");
+      this.#database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
       this.#database.exec(`PRAGMA busy_timeout = ${String(busyTimeoutMs)};`);
       const tables = this.#database.prepare(`
         SELECT name FROM sqlite_master

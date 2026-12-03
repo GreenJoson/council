@@ -176,9 +176,42 @@ export async function loadRuntimeBindingInvocationContext(
   let shared = visible;
   if (!blind) {
     if (state?.memory && memoryCursor) {
-      shared = [{ id: "memory-" + state.cursor_id, actorId: "council", kind: "note", content: state.memory,
-        topicId: binding.topicId, createdAt: state.cursor_at, memoryExcerpt: true },
-        ...shared];
+      // 保留压缩游标前最近几条适中长度的原文，防止自动/手动压缩后近期上下文瞬间归零。
+      const tailRows = database.prepare(`
+        SELECT id, topic_id, author_actor_id, kind, content, created_at
+        FROM messages
+        WHERE topic_id = ? AND (created_at, id) <= (?, ?) AND (? IS NULL OR id <> ?)
+          AND length(content) <= 4000
+        ORDER BY created_at DESC, id DESC
+        LIMIT 6
+      `).all(
+        binding.topicId,
+        memoryCursor.createdAt,
+        memoryCursor.messageId,
+        requestMessageId ?? null,
+        requestMessageId ?? "",
+      ) as unknown as RuntimeMessageRow[];
+      const existingIds = new Set(shared.map(message => message.id));
+      const tailWindow: CouncilPublicMessage[] = [];
+      let tailChars = 0;
+      for (const candidate of decodeCouncilMessageRows(tailRows, binding.topicId)) {
+        if (existingIds.has(candidate.id) || tailChars + candidate.content.length > 6_000) continue;
+        tailWindow.unshift(candidate);
+        tailChars += candidate.content.length;
+      }
+      shared = [
+        {
+          id: "memory-" + state.cursor_id,
+          actorId: "council",
+          kind: "note",
+          content: state.memory,
+          topicId: binding.topicId,
+          createdAt: state.cursor_at,
+          memoryExcerpt: true,
+        },
+        ...tailWindow,
+        ...shared,
+      ];
     }
     if (requestMessageId) {
       const rows = database.prepare(`SELECT id,topic_id,author_actor_id,kind,created_at,content FROM messages

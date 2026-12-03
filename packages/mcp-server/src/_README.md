@@ -4,6 +4,8 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
+| `schema-v27-migration.ts` | 迁移步骤 | 重建 assets/asset_links 以放行 `kind = 'video'` 资产并无损保留全量数据、索引与触发器 |
+| `schema-v26-migration.ts` | 迁移步骤 | 豁免圆桌审核发现任务的 PR 合入门禁，并避免工具审计事件推高编排 revision |
 | `schema-v25-migration.ts` | 迁移步骤 | 新增议题文件清理队列，服务重启后可继续清理 |
 | `schema-v23-migration.ts` | 迁移步骤 | 保存 Agent 推理强度、议题成员和每位成员的压缩状态 |
 | `discussion-context.ts` | 议题上下文 | 将近期原文与带出处的旧消息摘录装入字符预算，记录历史压缩前后的字符数 |
@@ -90,4 +92,4 @@
 | `client-config/` | 客户端接入领域 | P4 magpie 式配置分发：向 Claude（`.claude.json` 的 `mcpServers.council`）与 Codex（`config.toml` 受管块）写 MCP 注册并复制 `skills/council`，带 stash/applied/漂移/还原；目标路径来自 `config.ts` 的 `loadClientConfigSettings`，见 `client-config/_README.md` |
 | `stdio-mcp.ts` | stdio MCP 启动 | `runStdioMcp` 供 `index.ts` 与 `http-index.ts --council-stdio-mcp`（桌面 sidecar 无独立 index.js）共用；`resolveStdioMcpLaunch` 是本机 stdio MCP 启动命令的唯一真源（sidecar 标记 / dist / tsx），客户端接入写入与团队 Lead 注入都从这里取 |
 
-`workflows/workflow-store.ts` 负责项目版本、候选池与来源关联，`schema-v24-migration.ts` 创建产品工作流表。
+`workflows/workflow-store.ts` 负责项目版本、候选池与来源关联，`schema-v24-migration.ts` 创建产品工作流表，`schema-v25-migration.ts` 记录议题文件清理任务，`schema-v26-migration.ts` 豁免圆桌审核发现的 PR 合入门禁并解耦审计写入 revision。

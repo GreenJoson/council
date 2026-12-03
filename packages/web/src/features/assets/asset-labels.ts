@@ -16,6 +16,7 @@ import type {
 
 export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
   image: "图像",
+  video: "视频",
   model3d: "3D 模型",
   document: "文档",
   archive: "归档包",

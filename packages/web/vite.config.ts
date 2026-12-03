@@ -65,5 +65,39 @@ export default defineConfig({
   },
   build: {
     sourcemap: true,
+    // Mermaid 内部语法解析子包按需异步加载，放宽告警阈值至 700 kB 避免被懒加载图库噪音淹没。
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react-dom") || id.includes("node_modules/react/")) {
+            return "vendor-react";
+          }
+          if (
+            id.includes("node_modules/react-markdown")
+            || id.includes("node_modules/remark-")
+            || id.includes("node_modules/rehype-")
+            || id.includes("node_modules/unified")
+            || id.includes("node_modules/micromark")
+            || id.includes("node_modules/mdast-")
+            || id.includes("node_modules/hast-")
+          ) {
+            return "vendor-markdown";
+          }
+          if (id.includes("node_modules/lucide-react")) {
+            return "vendor-icons";
+          }
+          if (
+            id.includes("/src/features/pipelines/")
+            || id.includes("/src/features/workflows/")
+            || id.includes("/src/features/tasks/")
+            || id.includes("/src/features/assets/")
+          ) {
+            return "features-secondary";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

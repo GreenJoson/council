@@ -95,7 +95,7 @@ export function registerWorkItemTools(context: McpToolContext): void {
     {
       title: "更新实施进度",
       description:
-        "更新一个实施项的待开始、进行中、阻塞或完成状态。只有在代码、验证或交付结果确实完成后才能标记 completed；status_note 应简述证据或阻塞原因。expected_version 用于拒绝并发覆盖。",
+        "更新一个实施项的待开始、进行中、阻塞或完成状态。手工代码任务（kind=code, origin=manual）在关联 PR 合并或人工填写验收结果前保持 in_progress（可附 fix_commit 与 status_note）；审核发现或非代码任务确实完成后可标记 completed。expected_version 用于拒绝并发覆盖。",
       inputSchema: {
         topic_id: topicIdField,
         work_item_id: z

@@ -185,10 +185,9 @@ export class WorkflowStore {
     if (command.type === "advance" && command.decisionId)
       requireChoice(command.decisionId, "decision", round.topicIds);
     if (command.type === "entry") {
-      const { kind, reference } = command.entry;
-      if (kind === "asset" && !round.decisionId)
-        throw new CouncilConflictError("确定执行方案后可选用终稿素材。");
+      const { kind, reference, assetIds } = command.entry;
       if (kind === "task" || kind === "pipeline" || kind === "asset") requireChoice(reference, kind);
+      for (const assetId of assetIds ?? []) requireChoice(assetId, "asset");
     }
     const next = changeWorkflowRound(round, command);
     if (command.type === "entry" && next !== round) {

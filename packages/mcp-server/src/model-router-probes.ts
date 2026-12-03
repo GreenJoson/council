@@ -19,7 +19,13 @@ export function createModelRouterProbe(input: {
   acp: (provider: ProviderProfile, cwd: string, model: string, apiKey?: string) => Promise<void>;
 }): ModelRouterConnectionTester {
   return async (agent, provider, apiKey) => {
-    const requestedModel = agent.model || (provider.protocol === "codex-cli" ? input.codexModel : input.claudeModel) || "";
+    const requestedModel = agent.model
+      || (provider.protocol === "codex-cli"
+        ? input.codexModel
+        : provider.protocol === "claude-cli"
+          ? input.claudeModel
+          : "")
+      || "";
     const checks: DiagnosticCheck[] = [];
     const report: AgentProbeResult = { ok: false, requestedModel, checks };
     const add = (stage: DiagnosticCheck["stage"], status: DiagnosticCheck["status"], message: string, code?: string) => {

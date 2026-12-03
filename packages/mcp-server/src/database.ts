@@ -279,6 +279,10 @@ export class CouncilDatabase {
   // 决策：实现见 database/decision-repository.ts
   // ------------------------------------------------------------
 
+  listDecisionsByTopic(topicId: string): Decision[] {
+    return this.#decisions.listByTopic(topicId);
+  }
+
   createDecision(input: {
     topicId: string;
     title: string;

@@ -36,7 +36,9 @@ export function TopicContextMenu({ anchor, repository, onOpen, onClose, notify }
 
   useLayoutEffect(() => {
     if (confirm) {
-      dialog.current?.showModal();
+      if (dialog.current && !dialog.current.open) {
+        dialog.current.showModal();
+      }
       return;
     }
     const element = menu.current!;

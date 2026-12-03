@@ -502,7 +502,66 @@ export class RuntimeBindingRepository {
   }
 
   closeIdle(beforeIso: string): number {
+    return this.closeIdleWithBindings(beforeIso).length;
+  }
+
+  /**
+   * 仅供手动上下文压缩调用：单事务 CAS 关闭指定议题与 Agent 下处于 idle/interrupted 且无未过期租约的会话。
+   * 绝不向活动调用发 abort，若存在 starting/ready/thinking/streaming/closing 或有效 lease 则直接抛 StoreConflictError。
+   */
+  closeIdleForAgent(
+    topicIdInput: string,
+    agentIdInput: string,
+    reasonInput: string,
+  ): readonly RuntimeBinding[] {
+    const topicId = requiredString(topicIdInput, "closeIdleForAgent.topicId");
+    const agentId = requiredString(agentIdInput, "closeIdleForAgent.agentId");
+    const reason = requiredString(reasonInput, "closeIdleForAgent.reason");
+    const nowMs = this.#now();
+    const now = new Date(nowMs).toISOString();
+    const rows = this.#database.prepare(`
+      SELECT *
+      FROM runtime_bindings
+      WHERE topic_id = ? AND agent_id = ? AND status <> 'closed'
+      ORDER BY created_at ASC, id ASC
+    `).all(topicId, agentId) as unknown as RuntimeBindingRow[];
+    const closed: RuntimeBinding[] = [];
+    for (const row of rows) {
+      const current = decodeRuntimeBinding(row);
+      if (current.status !== "idle" && current.status !== "interrupted") {
+        throw new StoreConflictError("该 Agent 会话正在活动中，请等待回复完成或取消后再压缩上下文。");
+      }
+      const leaseRow = this.#leaseRow(current.id);
+      if (leaseRow && decodeRuntimeBindingLease(leaseRow).expiresAtMs > nowMs) {
+        throw new StoreConflictError("该 Agent 会话持有活动执行租约，请稍后再压缩上下文。");
+      }
+      const result = this.#database.prepare(`
+        UPDATE runtime_bindings
+        SET status = 'closed', state_version = state_version + 1,
+            epoch = epoch + 1, process_instance_id = NULL, close_reason = ?,
+            last_activity_at = ?, updated_at = ?, closed_at = ?
+        WHERE id = ? AND state_version = ?
+          AND status IN ('idle', 'interrupted')
+          AND NOT EXISTS (
+            SELECT 1 FROM runtime_binding_leases
+            WHERE binding_id = runtime_bindings.id AND expires_at_ms > ?
+          )
+      `).run(reason, now, now, now, current.id, current.stateVersion, nowMs);
+      if (result.changes !== 1) {
+        throw new StoreConflictError("压缩上下文时 RuntimeBinding 状态已变化，请稍后重试。");
+      }
+      this.#database.prepare(`
+        DELETE FROM runtime_binding_leases
+        WHERE binding_id = ? AND expires_at_ms <= ?
+      `).run(current.id, nowMs);
+      closed.push(this.get(current.id));
+    }
+    return closed;
+  }
+
+  closeIdleWithBindings(beforeIso: string): readonly RuntimeBinding[] {
     const before = requiredString(beforeIso, "closeIdleRuntimeBindings.beforeIso");
+    const closed: RuntimeBinding[] = [];
     const pending = this.#database.prepare(`
       SELECT id
       FROM runtime_bindings
@@ -514,11 +573,11 @@ export class RuntimeBindingRepository {
     `).all() as unknown as Array<{ id: unknown }>;
     for (const row of pending) {
       const binding = this.get(requiredString(row.id, "runtime_bindings.id"));
-      this.finalizeClose({
+      closed.push(this.finalizeClose({
         bindingId: binding.id,
         expectedStateVersion: binding.stateVersion,
         closeReason: binding.closeReason ?? "closed",
-      });
+      }));
     }
     const ids = this.#database.prepare(`
       SELECT id
@@ -528,15 +587,15 @@ export class RuntimeBindingRepository {
     for (const row of ids) {
       const bindingId = requiredString(row.id, "runtime_bindings.id");
       const closing = this.requestClose(bindingId, "idle-timeout");
-      if (closing.status !== "closed") {
-        this.finalizeClose({
-          bindingId,
-          expectedStateVersion: closing.stateVersion,
-          closeReason: "idle-timeout",
-        });
-      }
+      closed.push(closing.status !== "closed"
+        ? this.finalizeClose({
+            bindingId,
+            expectedStateVersion: closing.stateVersion,
+            closeReason: "idle-timeout",
+          })
+        : closing);
     }
-    return pending.length + ids.length;
+    return closed;
   }
 
   private requestCloseLeaseOnly(bindingId: string): void {

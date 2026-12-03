@@ -106,6 +106,12 @@ export class MacOsKeychainSecretStore implements SecretStore {
       "-s",
       KEYCHAIN_SERVICE,
     ]);
-    return result.exitCode === 0;
+    if (result.exitCode === KEYCHAIN_ITEM_NOT_FOUND_EXIT_CODE) {
+      return false;
+    }
+    if (result.exitCode !== 0) {
+      throw new Error("无法从系统 Keychain 删除 API Key。");
+    }
+    return true;
   }
 }

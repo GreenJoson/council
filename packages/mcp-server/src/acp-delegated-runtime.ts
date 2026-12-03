@@ -180,6 +180,9 @@ function sameGitCommitTargets(
 }
 
 function normalizeModel(model: string, definition: AcpRuntimeDefinition): string {
+  if (!model.trim()) {
+    return "";
+  }
   return normalizeCliOption(
     model,
     definition.modelIdPattern ?? MODEL_PATTERN,
@@ -260,7 +263,7 @@ async function selectSessionModel(
   definition: AcpRuntimeDefinition,
   cancellationSignal: AbortSignal,
 ): Promise<void> {
-  if (definition.modelSelection !== "session-config") {
+  if (!model || definition.modelSelection !== "session-config") {
     return;
   }
   const selector = configOptions?.find((option) =>

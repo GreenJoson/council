@@ -314,6 +314,46 @@
   grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
 }
 
+.pipeline-goal-field {
+  display: grid;
+  gap: 7px;
+}
+
+.pipeline-goal-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pipeline-goal-label button,
+.pipeline-enhanced-goal button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pipeline-enhanced-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
+  border-radius: var(--radius-small);
+  background: var(--color-primary-soft);
+}
+
+.pipeline-enhanced-goal p { margin: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
+
 /* ============================== */
 /* 窄屏：轨道纵向、对比单列 */
 /* ============================== */

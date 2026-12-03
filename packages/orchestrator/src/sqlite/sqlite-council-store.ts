@@ -1,6 +1,6 @@
 /**
  * @input  依赖：含动态 Actor/RuntimeBinding 的 Council SQLite、编排端口与拆分后的上下文/原子提交模块
- * @output 导出：旧 Run 只读/取消、双 lease fencing、可复用提案与 SQLiteCouncilStore
+ * @output 导出：旧 Run 只读/取消、同事务 ensure+复验 RuntimeBinding 创建 Run、双 lease fencing、可复用提案与 SQLiteCouncilStore
  * @pos    编排 Store 门面；把调用上下文和单轮原子提交委托给专职模块
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -35,6 +35,7 @@ import type {
   RenewRuntimeBindingLeaseInput,
   RoundCommitInput,
   RoundCommitResult,
+  RoundPlan,
   RunLease,
   RuntimeBinding,
   RuntimeBindingCursor,
@@ -66,9 +67,12 @@ import {
   convergeDiscussionCycle,
   findReusableProposalMessage,
   hasActiveOrchestrationRun,
+  listActiveDiscussionCycleTopicIds,
   readActiveDiscussionCycle,
   readLatestDiscussionCycle,
   readLatestFixTargets,
+  readLatestOrchestrationRun,
+  readLatestOrchestrationRunStatus,
   readTopicProposalSeed,
   resumeDiscussionCycleAfterFixes,
   startDiscussionCycle,
@@ -88,6 +92,11 @@ import {
   loadRuntimeBindingInvocationContext,
   type RuntimeMessageRow,
 } from "./runtime-invocation-context.js";
+import {
+  compactDiscussion,
+  configureDiscussionMember,
+  discussionGroup,
+} from "./discussion-group.js";
 
 interface RunRow {
   id: unknown;
@@ -507,13 +516,43 @@ export class SQLiteCouncilStore implements CouncilStore {
     return saved;
   }
 
+  #assertOpenRoundBinding(topicId: string, round: RoundPlan): void {
+    if (!round.runtimeBindingId) {
+      throw new InvalidRunStateError("新运行轮次缺少冻结的 runtimeBindingId。");
+    }
+    const binding = this.#runtimeBindings.get(round.runtimeBindingId);
+    if (
+      binding.topicId !== topicId ||
+      binding.actorId !== round.actorId ||
+      (binding.agentId !== round.adapterId && binding.agentId !== round.actorId)
+    ) {
+      throw new InvalidRunStateError("RuntimeBinding 与运行所属议题或轮次身份不匹配。");
+    }
+    if (round.bindingRevision && binding.bindingRevision !== round.bindingRevision) {
+      throw new StoreConflictError("RuntimeBinding 版本已变化，无法冻结到新运行。");
+    }
+    if (binding.status === "closing" || binding.status === "closed") {
+      throw new StoreConflictError("RuntimeBinding 已关闭，无法创建引用它的编排运行。");
+    }
+  }
+
   async createRun(input: CreateRunInput): Promise<OrchestrationRun> {
+    if (
+      input.ensureRuntimeBindings !== undefined &&
+      input.ensureRuntimeBindings.length !== input.plan.length
+    ) {
+      throw new InvalidRunStateError("ensureRuntimeBindings 数量必须与轮次计划一致。");
+    }
     const now = new Date(this.#now()).toISOString();
-    const run = validateRunSnapshot({
+    const preview = validateRunSnapshot({
       id: `run_${randomUUID()}`,
       topicId: input.topicId,
       status: "idle",
-      plan: input.plan,
+      plan: input.plan.map((round, index) =>
+        !round.runtimeBindingId && input.ensureRuntimeBindings?.[index]
+          ? { ...round, runtimeBindingId: "binding_pending" }
+          : round
+      ),
       policy: input.policy,
       nextRoundIndex: 0,
       currentAttempt: 0,
@@ -524,9 +563,29 @@ export class SQLiteCouncilStore implements CouncilStore {
       updatedAt: now,
     }, 4);
     return this.#transaction(() => {
-      this.#assertTopicOpen(run.topicId);
+      this.#assertTopicOpen(preview.topicId);
+      const resolvedPlan = input.ensureRuntimeBindings
+        ? input.plan.map((round, index) => {
+            const spec = input.ensureRuntimeBindings?.[index];
+            if (!spec) {
+              return round;
+            }
+            if (spec.topicId !== preview.topicId || spec.actorId !== round.actorId) {
+              throw new InvalidRunStateError("ensureRuntimeBinding 参数与轮次身份不匹配。");
+            }
+            const binding = this.#runtimeBindings.ensure(spec);
+            return {
+              ...round,
+              runtimeBindingId: binding.id,
+            };
+          })
+        : preview.plan;
+      const run = input.ensureRuntimeBindings
+        ? validateRunSnapshot({ ...preview, plan: resolvedPlan }, 4)
+        : preview;
       for (const round of run.plan) {
         this.#activeActorRow(round.actorId);
+        this.#assertOpenRoundBinding(run.topicId, round);
       }
       try {
         this.#database.prepare(`
@@ -897,6 +956,105 @@ export class SQLiteCouncilStore implements CouncilStore {
     return this.#transaction(() => this.#runtimeBindings.closeIdle(beforeIso));
   }
 
+  async closeIdleRuntimeBindingsDetailed(beforeIso: string): Promise<readonly RuntimeBinding[]> {
+    return this.#transaction(() => this.#runtimeBindings.closeIdleWithBindings(beforeIso));
+  }
+
+  async closeIdleAgentRuntimeBindings(
+    topicId: string,
+    agentId: string,
+    reason: string,
+  ): Promise<readonly RuntimeBinding[]> {
+    const normalizedTopicId = nonEmptyString(topicId, "closeIdleAgentRuntimeBindings.topicId");
+    const normalizedAgentId = nonEmptyString(agentId, "closeIdleAgentRuntimeBindings.agentId");
+    const normalizedReason = nonEmptyString(reason, "closeIdleAgentRuntimeBindings.reason");
+    return this.#transaction(() => {
+      const openAgentBindingIds = new Set(
+        this.#runtimeBindings
+          .list({ topicId: normalizedTopicId, includeClosed: false })
+          .filter((binding) => binding.agentId === normalizedAgentId)
+          .map((binding) => binding.id),
+      );
+      const activeRuns = this.#database.prepare(`
+        SELECT * FROM orchestration_runs
+        WHERE topic_id = ? AND status IN ('idle', 'running', 'waiting_agent', 'waiting_user')
+      `).all(normalizedTopicId) as unknown as RunRow[];
+      for (const row of activeRuns) {
+        const run = decodeRunRow(row, () => undefined);
+        const remainingTargetsAgent = run.plan
+          .slice(run.nextRoundIndex)
+          .some((round) =>
+            round.adapterId === normalizedAgentId ||
+            (round.runtimeBindingId !== undefined && openAgentBindingIds.has(round.runtimeBindingId))
+          );
+        if (run.activeAgentId === normalizedAgentId || remainingTargetsAgent) {
+          throw new StoreConflictError("该 Agent 存在待执行或执行中的编排轮次，请等待完成或取消后再压缩上下文。");
+        }
+      }
+      return this.#runtimeBindings.closeIdleForAgent(
+        normalizedTopicId,
+        normalizedAgentId,
+        normalizedReason,
+      );
+    });
+  }
+
+  async updateDiscussionGroupMember(
+    topicId: string,
+    agentId: string,
+    patch: { member?: boolean; threshold?: number; compact?: boolean },
+  ): Promise<{
+    members: ReturnType<typeof discussionGroup>;
+    closedBindings: readonly RuntimeBinding[];
+  }> {
+    const normalizedTopicId = nonEmptyString(topicId, "updateDiscussionGroupMember.topicId");
+    const normalizedAgentId = nonEmptyString(agentId, "updateDiscussionGroupMember.agentId");
+    return this.#transaction(() => {
+      this.#assertTopicExists(normalizedTopicId);
+      let closedBindings: readonly RuntimeBinding[] = [];
+      if (patch.compact) {
+        const openAgentBindingIds = new Set(
+          this.#runtimeBindings
+            .list({ topicId: normalizedTopicId, includeClosed: false })
+            .filter((binding) => binding.agentId === normalizedAgentId)
+            .map((binding) => binding.id),
+        );
+        const activeRuns = this.#database.prepare(`
+          SELECT * FROM orchestration_runs
+          WHERE topic_id = ? AND status IN ('idle', 'running', 'waiting_agent', 'waiting_user')
+        `).all(normalizedTopicId) as unknown as RunRow[];
+        for (const row of activeRuns) {
+          const run = decodeRunRow(row, () => undefined);
+          const remainingTargetsAgent = run.plan
+            .slice(run.nextRoundIndex)
+            .some((round) =>
+              round.adapterId === normalizedAgentId ||
+              (round.runtimeBindingId !== undefined && openAgentBindingIds.has(round.runtimeBindingId))
+            );
+          if (run.activeAgentId === normalizedAgentId || remainingTargetsAgent) {
+            throw new StoreConflictError("该 Agent 存在待执行或执行中的编排轮次，请等待完成或取消后再压缩上下文。");
+          }
+        }
+        closedBindings = this.#runtimeBindings.closeIdleForAgent(
+          normalizedTopicId,
+          normalizedAgentId,
+          "manual-compaction",
+        );
+      }
+      configureDiscussionMember(this.#database, normalizedTopicId, normalizedAgentId, patch);
+      if (patch.compact) {
+        compactDiscussion(this.#database, normalizedTopicId, normalizedAgentId, true);
+      }
+      this.#database
+        .prepare("UPDATE council_meta SET value=value+1 WHERE key IN ('revision','orchestration_revision')")
+        .run();
+      return {
+        members: discussionGroup(this.#database, normalizedTopicId),
+        closedBindings,
+      };
+    });
+  }
+
   async commitRound(input: RoundCommitInput): Promise<RoundCommitResult> {
     return this.#transaction(() =>
       commitAtomicRound({
@@ -1092,6 +1250,18 @@ export class SQLiteCouncilStore implements CouncilStore {
 
   hasActiveOrchestrationRun(topicId: string): boolean {
     return hasActiveOrchestrationRun(this.#database, topicId);
+  }
+
+  listActiveDiscussionCycleTopicIds(): readonly string[] {
+    return listActiveDiscussionCycleTopicIds(this.#database);
+  }
+
+  readLatestOrchestrationRun(topicId: string): { id: string; status: string } | undefined {
+    return readLatestOrchestrationRun(this.#database, topicId);
+  }
+
+  readLatestOrchestrationRunStatus(topicId: string): string | undefined {
+    return readLatestOrchestrationRunStatus(this.#database, topicId);
   }
 
   answerBlockingQuestion(input: AnswerBlockingQuestionInput): DiscussionCycleView {

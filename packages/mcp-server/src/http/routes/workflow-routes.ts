@@ -25,6 +25,7 @@ const entry = z.strictObject({
     .string()
     .regex(/^[a-f0-9]{7,64}$/i)
     .optional(),
+  assetIds: z.array(id).max(16).optional(),
   channel: title.optional(),
   destination: z.url({ protocol: /^https?$/ }).optional(),
   reviewDate: z.iso.date().optional(),

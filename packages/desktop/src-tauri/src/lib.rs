@@ -25,6 +25,7 @@ use tauri::{Emitter, Manager};
 
 const DATABASE_FILE_NAME: &str = "council.sqlite3";
 const SQLITE_BUSY_TIMEOUT_MS: u64 = 5_000;
+const SERVICE_PROBE_TTL: std::time::Duration = std::time::Duration::from_secs(10);
 
 struct AppState {
     inner: Mutex<DesktopState>,
@@ -34,6 +35,8 @@ struct DesktopState {
     settings: SettingsStore,
     database_path: Option<PathBuf>,
     store: Option<CouncilStore>,
+    /// 最近一次核对本地 Agent Service 身份通过的时刻；短窗口内免去每次 IPC 都同步建连探测。
+    last_service_probe: Option<std::time::Instant>,
     /// 由 autostart 托管的本地 Agent 服务子进程；退出时随应用一并终止。
     service_child: Option<Child>,
     /// sidecar 日志所在目录；服务起不来时唯一能说清原因的地方。
@@ -187,12 +190,31 @@ impl DesktopState {
             .log_library
             .ok_or_else(|| "请先设置 Council 日志库".to_string())?
             .join(DATABASE_FILE_NAME);
+        let child_alive = self
+            .service_child
+            .as_mut()
+            .is_none_or(|child| matches!(child.try_wait(), Ok(None)));
+        if self.database_path.as_ref() == Some(&database_path)
+            && self.store.is_some()
+            && child_alive
+            && self
+                .last_service_probe
+                .is_some_and(|checked| checked.elapsed() < SERVICE_PROBE_TTL)
+        {
+            return self
+                .store
+                .as_mut()
+                .ok_or_else(|| "Council 数据库未初始化".to_string());
+        }
         let endpoint = validation::loopback_http_base_url(&snapshot.orchestration_base_url)?;
-        let ready = orchestration::probe_http_service(&endpoint)
-            .ok_or_else(|| self.service_unavailable_reason())?;
+        let ready = orchestration::probe_http_service(&endpoint).ok_or_else(|| {
+            self.last_service_probe = None;
+            self.service_unavailable_reason()
+        })?;
         if let Some(store) = self.store.as_ref()
             && store.database_instance_id() != ready.database_instance_id
         {
+            self.last_service_probe = None;
             return Err(
                 "本地 Agent Service 与桌面内容 Store 的数据库实例身份不一致，已停止访问。"
                     .to_string(),
@@ -203,6 +225,7 @@ impl DesktopState {
             self.database_path = Some(database_path);
             self.store = Some(store);
         }
+        self.last_service_probe = Some(std::time::Instant::now());
         self.store
             .as_mut()
             .ok_or_else(|| "Council 数据库未初始化".to_string())
@@ -296,6 +319,7 @@ fn configure_log_library(
         .map_err(|error| error.to_string())?;
     inner.database_path = None;
     inner.store = None;
+    inner.last_service_probe = None;
     inner.service_child = None;
     // 日志库决定 sidecar 的 SQLite 路径；切换后必须重启，避免 UI 与 Agent 写入不同库。
     start_managed_service(&mut inner, &app)?;
@@ -304,6 +328,7 @@ fn configure_log_library(
     let store = open_database_for_service(database_path.clone(), &ready)?;
     inner.database_path = Some(database_path);
     inner.store = Some(store);
+    inner.last_service_probe = Some(std::time::Instant::now());
     Ok(settings)
 }
 
@@ -820,6 +845,7 @@ pub fn run() {
                 settings,
                 database_path: None,
                 store: None,
+                last_service_probe: None,
                 service_child: None,
                 log_directory: app.path().app_log_dir().ok(),
                 service_log_offset: None,
@@ -839,6 +865,7 @@ pub fn run() {
                         {
                             desktop_state.database_path = Some(database_path);
                             desktop_state.store = Some(store);
+                            desktop_state.last_service_probe = Some(std::time::Instant::now());
                         }
                     }
                 }
@@ -898,9 +925,17 @@ mod tests {
     fn create_node_database(database_path: &Path) {
         static NODE_BUILD: OnceLock<()> = OnceLock::new();
         NODE_BUILD.get_or_init(|| {
+            let root = workspace_root();
+            if std::env::var_os("COUNCIL_NODE_BUILT").is_some()
+                && root
+                    .join("packages/mcp-server/dist/src/schema-migrator.js")
+                    .is_file()
+            {
+                return;
+            }
             let status = Command::new("npm")
                 .args(["run", "build", "--prefix", "packages/mcp-server"])
-                .current_dir(workspace_root())
+                .current_dir(root)
                 .status()
                 .expect("build Node migrator");
             assert!(status.success(), "Node migrator build must succeed");
@@ -946,6 +981,7 @@ mod tests {
             settings,
             database_path: None,
             store: None,
+            last_service_probe: None,
             service_child: None,
             log_directory: None,
             service_log_offset: None,

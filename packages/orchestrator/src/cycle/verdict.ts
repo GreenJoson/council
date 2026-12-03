@@ -135,7 +135,7 @@ const REPOSITORY_REF_PATTERN = new RegExp(
  */
 function extractFencedBlock(content: string, fence: string): string | undefined {
   const pattern = new RegExp(
-    `^\`\`\`${fence}[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?^\`\`\`[ \\t]*$`,
+    `^ {0,3}\`\`\`${fence}[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?^ {0,3}\`\`\`[ \\t]*$`,
     "gmu",
   );
   let last: string | undefined;
@@ -164,7 +164,7 @@ export function stripProtocolTrailers(content: string): string {
   ) {
     stripped = stripped.replace(
       new RegExp(
-        `^\`\`\`${fence}[ \\t]*\\r?\\n[\\s\\S]*?\\r?\\n?^\`\`\`[ \\t]*$`,
+        `^ {0,3}\`\`\`${fence}[ \\t]*\\r?\\n[\\s\\S]*?\\r?\\n?^ {0,3}\`\`\`[ \\t]*$`,
         "gmu",
       ),
       "",

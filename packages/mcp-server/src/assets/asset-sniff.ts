@@ -1,6 +1,6 @@
 /**
  * @input  依赖：文件完整字节
- * @output 导出：sniffAssetMime（按文件头识别 PNG/JPEG/WebP/GIF/SVG/glb/PDF）、readImageDimensions（PNG/JPEG/WebP/GIF 宽高）、
+ * @output 导出：sniffAssetMime（按文件头识别 PNG/JPEG/WebP/GIF/SVG/MP4/WebM/glb/PDF）、readImageDimensions（PNG/JPEG/WebP/GIF 宽高）、
  *         imageBytesComplete（PNG/JPEG/WebP 是否写到了结尾）、assetKindForMime
  * @pos    纯函数，不碰文件系统、不信扩展名；纯 JS 解析，sidecar 为 Node SEA 单文件，不能引入原生图像依赖
  *
@@ -46,12 +46,58 @@ function isSvg(bytes: Uint8Array): boolean {
   return /^<svg[\s>/]/iu.test(head);
 }
 
+const MP4_BRANDS = new Set([
+  "isom",
+  "iso2",
+  "iso3",
+  "iso4",
+  "iso5",
+  "iso6",
+  "mp41",
+  "mp42",
+  "avc1",
+  "hv1 ",
+  "hev1",
+  "av01",
+  "M4V ",
+  "msf1",
+  "dash",
+  "qt  ",
+]);
+
+function isMp4(bytes: Uint8Array): boolean {
+  if (bytes.length < 16 || ascii(bytes, 4, 4) !== "ftyp") return false;
+  const boxSize = u32be(bytes, 0);
+  if (boxSize !== 0 && boxSize !== 1 && boxSize < 16) return false;
+  const majorBrand = ascii(bytes, 8, 4);
+  if (MP4_BRANDS.has(majorBrand)) return true;
+  const scanEnd = Math.min(bytes.length, boxSize >= 16 ? boxSize : 64);
+  for (let offset = 16; offset + 4 <= scanEnd; offset += 4) {
+    if (MP4_BRANDS.has(ascii(bytes, offset, 4))) return true;
+  }
+  return false;
+}
+
+function isWebm(bytes: Uint8Array): boolean {
+  if (!startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3]) || bytes.length < 24) return false;
+  // EBML Header DocType element (0x42 0x82) followed by length + "webm" within the header window
+  const limit = Math.min(bytes.length, 128);
+  for (let i = 4; i + 6 <= limit; i += 1) {
+    if (bytes[i] === 0x42 && bytes[i + 1] === 0x82 && bytes[i + 2] === 0x84 && ascii(bytes, i + 3, 4) === "webm") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function sniffAssetMime(bytes: Uint8Array): string | undefined {
   if (startsWith(bytes, PNG_SIGNATURE)) return "image/png";
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 4) === "WEBP") return "image/webp";
   const gif = ascii(bytes, 0, 6);
   if (gif === "GIF87a" || gif === "GIF89a") return "image/gif";
+  if (isMp4(bytes)) return "video/mp4";
+  if (isWebm(bytes)) return "video/webm";
   if (ascii(bytes, 0, 4) === "glTF") return "model/gltf-binary";
   if (ascii(bytes, 0, 5) === "%PDF-") return "application/pdf";
   if (isSvg(bytes)) return "image/svg+xml";
@@ -59,6 +105,7 @@ export function sniffAssetMime(bytes: Uint8Array): string | undefined {
 }
 
 export function assetKindForMime(mime: string): AssetKind {
+  if (mime === "video/mp4" || mime === "video/webm") return "video";
   if (mime === "model/gltf-binary") return "model3d";
   if (mime === "application/pdf") return "document";
   return "image";

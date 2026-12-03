@@ -1763,3 +1763,75 @@ test("同一条回复里的提问会挂起 cycle，并回到发言推进后的�
     }
   });
 });
+
+test("createRun 在同一事务内复验冻结 RuntimeBinding 且支持 ensureRuntimeBindings 原子创建", async () => {
+  await withDatabase(async (databasePath) => {
+    const writer = new SQLiteCouncilStore(databasePath, BUSY_TIMEOUT_MS);
+    const compactor = new SQLiteCouncilStore(databasePath, BUSY_TIMEOUT_MS);
+    try {
+      const preEnsured = await writer.ensureRuntimeBinding({
+        topicId: TOPIC_ID,
+        agentId: "alpha",
+        actorId: "claude",
+        providerId: "provider_test",
+        bindingRevision: "test-binding:alpha:v1",
+        agentConfigRevision: 1,
+        providerConfigRevision: 1,
+        transportKind: "openai-sessionless",
+        processInstanceId: "writer-process",
+      });
+      assert.equal(preEnsured.id, "binding_alpha");
+
+      // 模拟跨连接在 ensure 返回后、createRun 插入前关闭 idle RuntimeBinding
+      const closed = await compactor.closeIdleAgentRuntimeBindings(
+        TOPIC_ID,
+        "alpha",
+        "manual-compaction",
+      );
+      assert.equal(closed.length, 1);
+      assert.equal(closed[0]?.id, preEnsured.id);
+
+      await assert.rejects(
+        writer.createRun(createInput()),
+        StoreConflictError,
+      );
+      assert.equal(
+        (await writer.listRunsForTopic({ topicId: TOPIC_ID, limit: 10, offset: 0 })).total,
+        0,
+        "引用已关闭 RuntimeBinding 的 Run 绝不能落库",
+      );
+
+      // 使用 ensureRuntimeBindings 在同一 BEGIN IMMEDIATE 事务中原子重开绑定并插入 idle Run
+      const base = createInput();
+      const { runtimeBindingId: _stale, ...roundWithoutBinding } = base.plan[0]!;
+      const atomicRun = await writer.createRun({
+        ...base,
+        plan: [roundWithoutBinding],
+        ensureRuntimeBindings: [{
+          topicId: TOPIC_ID,
+          agentId: "alpha",
+          actorId: "claude",
+          providerId: "provider_test",
+          bindingRevision: "test-binding:alpha:v1",
+          agentConfigRevision: 1,
+          providerConfigRevision: 1,
+          transportKind: "openai-sessionless",
+          processInstanceId: "writer-process",
+        }],
+      });
+      const freshBindingId = atomicRun.plan[0]?.runtimeBindingId;
+      assert(freshBindingId && freshBindingId !== preEnsured.id);
+      const freshBinding = await writer.getRuntimeBinding(freshBindingId);
+      assert.notEqual(freshBinding.status, "closed");
+
+      // 新 idle Run 一旦同事务落库，后续关闭/压缩立即看到该待执行轮次并拒绝
+      await assert.rejects(
+        compactor.closeIdleAgentRuntimeBindings(TOPIC_ID, "alpha", "manual-compaction"),
+        StoreConflictError,
+      );
+    } finally {
+      writer.close();
+      compactor.close();
+    }
+  });
+});

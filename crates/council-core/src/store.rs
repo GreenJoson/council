@@ -1,5 +1,5 @@
-//! @input 依赖：已由 Node 迁移器准备的 v25 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
-//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v25 schema（v18 任务一等化 + v19 资产库 assets/asset_links + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
+//! @input 依赖：已由 Node 迁移器准备的 v27 Actor/Model Router/RuntimeBinding/Cycle/决策包/Agent 委派 SQLite、rusqlite 和领域类型
+//! @output 导出：CouncilStore Actor alias/冻结快照一致性、v27 schema（v18 任务一等化 + v19/v27 资产库 assets/asset_links 含 video + v20 Worker 团队 task_teams/task_workers，Rust 只校验存在不读写）、议题关闭、内容与实施项查询写入、按项目只读任务查询（list_tasks/get_task）、只读资产查询（list_assets/get_asset，见 store/asset_queries.rs）和 revision API
 //! @pos council.sqlite3 与 Rust 桌面调用方之间的只消费、身份失败关闭边界
 //!
 //! ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -25,7 +25,7 @@ use crate::types::{
     WorkItemSeverity, WorkItemSource, WorkItemStatus,
 };
 
-const SUPPORTED_SCHEMA_VERSION: i64 = 25;
+const SUPPORTED_SCHEMA_VERSION: i64 = 27;
 const REQUIRED_TABLES: &[&str] = &[
     "topic_cleanup_jobs",
     "workflow_candidates",
@@ -1388,7 +1388,12 @@ impl CouncilStore {
     }
 
     pub fn post_message(&mut self, input: PostMessageInput) -> CouncilResult<CouncilMessage> {
-        self.require_topic(&input.topic_id)?;
+        let topic = self.require_topic(&input.topic_id)?;
+        if topic.status == TopicStatus::Closed {
+            return Err(CouncilError::Conflict(
+                "议题已关闭，不能继续发布消息。".into(),
+            ));
+        }
         let actor = self.resolve_active_actor(&input.actor_alias)?;
         let id = format!("message_{}", Uuid::new_v4());
         let now = now_iso();
@@ -1448,7 +1453,12 @@ impl CouncilStore {
     }
 
     pub fn record_decision(&mut self, input: RecordDecisionInput) -> CouncilResult<Decision> {
-        self.require_topic(&input.topic_id)?;
+        let topic = self.require_topic(&input.topic_id)?;
+        if topic.status == TopicStatus::Closed {
+            return Err(CouncilError::Conflict(
+                "议题已关闭，不能记录新决策。".into(),
+            ));
+        }
         let actor = self.resolve_active_actor(&input.created_by_alias)?;
         if input.status == DecisionStatus::Accepted && actor.id != "human" {
             return Err(CouncilError::Conflict(
@@ -1520,7 +1530,12 @@ impl CouncilStore {
         &mut self,
         input: AcceptDecisionsInput,
     ) -> CouncilResult<Vec<Decision>> {
-        self.require_topic(&input.topic_id)?;
+        let topic = self.require_topic(&input.topic_id)?;
+        if topic.status == TopicStatus::Closed {
+            return Err(CouncilError::Conflict(
+                "议题已关闭，不能变更决策状态。".into(),
+            ));
+        }
         let actor = self.resolve_active_actor(&input.actor_alias)?;
         if actor.id != "human" {
             return Err(CouncilError::Conflict(

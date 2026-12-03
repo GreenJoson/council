@@ -482,3 +482,63 @@ test("预算用尽仍有阻塞时自动放弃，不产出没人认可的结论",
     harness.cleanup();
   }
 });
+
+test("recoverActiveCycles 接回落库在 idle 尚未启动的阶段 Run，跳过已在执行的 Run", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "council-driver-idle-"));
+  const databasePath = path.join(directory, "council.sqlite3");
+  await migrateCouncilSchema(databasePath, 5_000, { maxAttempts: 3 });
+  const raw = new DatabaseSync(databasePath);
+  raw.exec(`
+    INSERT INTO topics (
+      id, title, question, constraints_json, project_path, status,
+      created_by_actor_id, created_by_snapshot_json, created_by_legacy,
+      created_at, updated_at
+    )
+    SELECT '${TOPIC}', '恢复圆桌', 'idle 崩溃恢复', '[]', NULL, 'open',
+      id, ${ACTOR_SNAPSHOT_SQL}, NULL, '${NOW}', '${NOW}'
+    FROM actor_identities WHERE id = 'human';
+  `);
+  const store = new SQLiteCouncilStore(databasePath, 5_000);
+  const startedRunIds: string[] = [];
+  let createdRuns = 0;
+  const driver = new CycleDriver({
+    store,
+    runner: {
+      createRun: async () => {
+        createdRuns += 1;
+        return { id: `run_created_${String(createdRuns)}` };
+      },
+      startRun: async (runId) => {
+        startedRunIds.push(runId);
+      },
+    },
+    decisions: { recordProposedDecision: async () => ({ id: "decision_unused" }) },
+    reviewLedger: () => undefined,
+    now: () => NOW,
+  });
+
+  try {
+    store.startDiscussionCycle({
+      ...cycleStartInput(2),
+      roundBudget: 2,
+      now: NOW,
+    });
+    raw.prepare(`
+      INSERT INTO orchestration_runs (
+        id, topic_id, status, snapshot_schema_version, snapshot_json, version, created_at, updated_at
+      ) VALUES ('run_orphaned_idle', ?, 'idle', 4, '{}', 1, ?, ?)
+    `).run(TOPIC, NOW, NOW);
+
+    await driver.recoverActiveCycles();
+    assert.deepEqual(startedRunIds, ["run_orphaned_idle"]);
+    assert.equal(createdRuns, 0, "已有 idle Run 时应直接启动，不重复创建新 Run");
+
+    raw.prepare(`UPDATE orchestration_runs SET status = 'waiting_agent' WHERE id = 'run_orphaned_idle'`).run();
+    await driver.recoverActiveCycles();
+    assert.deepEqual(startedRunIds, ["run_orphaned_idle"], "running/waiting_agent 由执行扫描负责，不重复 startRun");
+  } finally {
+    store.close();
+    raw.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

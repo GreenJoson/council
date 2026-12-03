@@ -91,13 +91,25 @@ export class FakeCouncilStore implements CouncilStore {
   #runtimeBindingLeaseSequence = 0;
 
   async createRun(input: CreateRunInput): Promise<OrchestrationRun> {
+    const resolvedPlan = input.ensureRuntimeBindings
+      ? await Promise.all(
+          input.plan.map(async (round, index) => {
+            const spec = input.ensureRuntimeBindings?.[index];
+            if (!spec || round.runtimeBindingId) {
+              return round;
+            }
+            const binding = await this.ensureRuntimeBinding(spec);
+            return { ...round, runtimeBindingId: binding.id };
+          }),
+        )
+      : input.plan;
     this.#runSequence += 1;
     const now = new Date().toISOString();
     const run: OrchestrationRun = {
       id: `run_${String(this.#runSequence)}`,
       topicId: input.topicId,
       status: "idle",
-      plan: clone(input.plan),
+      plan: clone(resolvedPlan),
       policy: clone(input.policy),
       nextRoundIndex: 0,
       currentAttempt: 0,

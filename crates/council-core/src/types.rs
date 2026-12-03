@@ -435,6 +435,7 @@ pub struct ClaimWorkItemInput {
 // v19 资产库：只读镜像 Node 的公开 DTO，不含 project_path 与 storage_rel_path。
 string_enum!(AssetKind {
     Image => "image",
+    Video => "video",
     Model3d => "model3d",
     Document => "document",
     Archive => "archive",

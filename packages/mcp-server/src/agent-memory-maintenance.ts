@@ -33,7 +33,7 @@ export function maintainAgentMemories(db: DatabaseSync, hour: number, busy: (id:
           if (command && command[1]?.toLowerCase() === row.mention_alias && command[2]?.trim() && command[2].trim().length <= 200) memories.add(command[2].trim());
         }
         if (memories.size > profile.memories.length) {
-          db.prepare("UPDATE agent_definitions SET persona_json=?, config_revision=config_revision+1, updated_at=? WHERE id=?")
+          db.prepare("UPDATE agent_definitions SET persona_json=?, updated_at=? WHERE id=?")
             .run(JSON.stringify({ ...profile, memories: [...memories] }), now.toISOString(), id);
         }
         resetMemoryCheckpoint(db, id, now.toISOString());

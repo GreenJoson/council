@@ -18,7 +18,8 @@
 | `selectors.test.ts` | 查询测试 | 验证议题搜索的空值、中文和大小写行为，以及 groupTopicsByStatus 的固定分组顺序、组内保序与空数组场景 |
 | `desktop-bridge.test.ts` | 桌面边界 | 验证原生目录取消、设置解析和 invoke payload |
 | `native-repository.test.ts` | 桌面仓储 | 验证 Rust 同形响应映射、最近项目切换、旧加载世代隔离与只读议题详情加载 |
-| `mention-parser.test.ts` | 查询测试 | 验证动态 mentionAlias、同 Provider 多 Agent、未知名/代码围栏/多标记边界、自动补全光标定位和前导芯片提取 |
+| `mention-parser.test.ts` | 查询测试 | 验证动态 mentionAlias、@all/@bots/@全体 全员召唤、中文边界、同 Provider 多 Agent、未知名/代码围栏边界、自动补全光标定位和前导芯片提取 |
+| `composer-call-modes.test.tsx` | UI 回归 | 验证 Composer「@ 点名 / 全部 Bots / 仅发帖」模式切换、可用计数徽标与快捷 @Bot 芯片渲染 |
 | `commit-association.test.tsx` | 协议/UI 回归 | 验证批量 SHA 多分隔符展开、同仓库多轮 commit、多仓库校验与协议编解码，并确保消息卡隐藏协议 JSON、展示可读关联提交 |
 | `delegation-recovery.test.tsx` | 恢复回归 | 验证中英草稿接续/提交恢复入口、缺少基线提示与活动状态限制 |
 | `implementation-progress.test.tsx` | 进度回归 | 验证中英界面下右栏摘要从叶子任务派生完成度，父任务缩进渲染且状态按钮只读，审核发现标出严重度与轮次，已认领叶子显示执行者与修复提交 |
@@ -26,6 +27,7 @@
 | `i18n.test.tsx` | 国际化回归 | 验证保存偏好与系统语言回退、中英词典插值、用户内容不翻译，以及会话列表命令区与偏好对话框里的语言切换入口 |
 | `architecture-section.test.tsx` | 折叠回归 | 验证展开渲染正文并标 `aria-expanded`、折叠时正文不进 DOM、中英开关提示，以及存量折叠值损坏时回落全展开 |
 | `i18n-coverage.test.ts` | 国际化守卫 | 扫描 src 下所有 `t("中文")` 字面量，缺英文条目即失败；防止新文案只有中文 |
+| `media-studio.test.tsx` | 多模态闭环 | 验证设置模板/保存/连接、提示词五维润色与写回、生图/生视频闭环参数、1200ms 轮询收敛/卸载清理，以及资产详情原生视频播放器 |
 | `work-item-tree.test.ts` | 树结构单测 | 验证父状态派生优先级（受阻 > 进行中 > 全完成）、按 sortOrder 父前子后排序、父级缺失条目回落顶层，以及完成度只数叶子与阻断发现单独计数 |
 | `conversation-list-progress.test.tsx` | 会话列表回归 | 验证完成度渲染在时间右侧并按受阻/完成切换色调，未拆分实施项的议题不渲染徽标（`0/0` 与「还没拆」不是一回事）|
 | `webui-smoke.py` | 浏览器测试 | 验证人工决策零 Agent Run、圆桌三段审查范围、Composer `@Agent` 单一当前调用、编辑器引用图片（mock 上传 → `council-asset:` 引用 → 发布后内嵌渲染）、Model Router 身份只读、客户端接入写入/还原徽标、实时草稿、议题隔离、大屏讨论列、移动端抽屉与控制台错误 |

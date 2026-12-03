@@ -105,7 +105,10 @@ export class MessageRepository {
     const id = `message_${randomUUID()}`;
     const now = new Date().toISOString();
     return this.#context.transaction(() => {
-      this.#topics.get(input.topicId);
+      const topic = this.#topics.get(input.topicId);
+      if (topic.status === "closed") {
+        throw new CouncilConflictError("议题已关闭，不能继续发布消息。");
+      }
       const actor = this.#context.activeActorById(input.actorId);
       const actorSnapshot = toActorSnapshot(actor);
       if (input.parentMessageId) {

@@ -188,7 +188,8 @@ export function AgentDefinitionEditor({
 }: AgentDefinitionEditorProps) {
   const { t } = useI18n();
   const isBusy = busyAction !== null;
-  const modelOptional = provider.protocol === "codex-cli";
+  const modelOptional = provider.protocol !== "openai-compatible";
+  const supportsReasoningEffort = provider.protocol === "codex-cli";
   const persona = draft.persona ?? { profession: "", personality: "", allowed: "", forbidden: "", memories: [] };
   const modelEntries = new Map(modelDiscovery?.entries?.map(entry => [entry.id, entry]));
   const effortModel = draft.model ? modelEntries.get(draft.model) : modelDiscovery?.entries?.find(entry => entry.isDefault);
@@ -272,7 +273,13 @@ export function AgentDefinitionEditor({
           <div className="model-discovery-controls">
             <select id="model-router-agent-model" value={draft.model}
               onChange={event => onDraftChange({ model: event.target.value, reasoningEffort: undefined })}>
-              <option value="" disabled={!modelOptional}>{modelOptional ? t("跟随 Codex CLI 默认模型") : t("请选择模型")}</option>
+              <option value="" disabled={!modelOptional}>
+                {provider.protocol === "codex-cli"
+                  ? t("跟随 Codex CLI 默认模型")
+                  : modelOptional
+                    ? t("跟随 CLI 默认模型")
+                    : t("请选择模型")}
+              </option>
               {savedModel && !modelCandidates.includes(savedModel) &&
                 <option value={savedModel}>{modelLabel(savedModel)} · {t("已保存")}</option>}
               {draft.model && draft.model !== savedModel && !modelCandidates.includes(draft.model) &&
@@ -291,7 +298,7 @@ export function AgentDefinitionEditor({
             {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
           </div>
         </div>
-        {modelOptional && <label>
+        {supportsReasoningEffort && <label>
           <span>{t("推理强度")}</span>
           <select value={draft.reasoningEffort ?? ""} disabled={isBusy}
             onChange={event => onDraftChange({ reasoningEffort: event.target.value || undefined })}>

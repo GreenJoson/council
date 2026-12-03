@@ -11,6 +11,7 @@
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
   gap: 10px;
+  color: var(--color-accent, var(--color-agent-council));
   width: min(
     calc(100% - var(--discussion-column-gutter)),
     clamp(

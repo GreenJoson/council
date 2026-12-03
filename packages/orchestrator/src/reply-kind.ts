@@ -16,10 +16,25 @@ export function allowsReplyKind(round: Pick<RoundPlan, "requestMessageId" | "mes
 }
 
 export function readReplyKind(content: string): { content: string; kind: MessageKind } {
-  const marker = /(?:^|\r?\n)<!--[ \t]*council-kind:[ \t]*([\w-]+)[ \t]*-->$/u.exec(content);
-  if (!marker) return { content, kind: "note" };
+  const trimmed = content.trimEnd();
+  const markerPattern = /^[ \t]*`?<!--[ \t]*council-kind:[ \t]*([\w-]+)[ \t]*-->`?[ \t]*$/gimu;
+  let lastMatch: RegExpExecArray | undefined;
+  for (const match of trimmed.matchAll(markerPattern)) {
+    lastMatch = match;
+  }
+  if (!lastMatch || lastMatch.index === undefined) {
+    return { content, kind: "note" };
+  }
+  const after = trimmed.slice(lastMatch.index + lastMatch[0].length).trim();
+  const allowedTrailingDispatch = /^```council-dispatch[ \t]*\r?\n[\s\S]*?\r?\n?```$/u.test(after);
+  if (after && !allowedTrailingDispatch) {
+    return { content, kind: "note" };
+  }
+  const rawKind = lastMatch[1]?.toLowerCase();
+  const before = trimmed.slice(0, lastMatch.index).trimEnd();
+  const nextContent = after ? (before ? `${before}\n\n${after}` : after) : before;
   return {
-    content: content.slice(0, marker.index).trimEnd(),
-    kind: replyKinds.find(value => value === marker[1]) ?? "note",
+    content: nextContent,
+    kind: replyKinds.find(value => value === rawKind) ?? "note",
   };
 }

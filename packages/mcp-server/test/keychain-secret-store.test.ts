@@ -20,13 +20,28 @@ test("Keychain 不存在与命令故障使用不同语义", async () => {
   writeFileSync(storagePath, "{}", { mode: 0o600 });
   const previousStorage = process.env.COUNCIL_FAKE_KEYCHAIN_FILE;
   const previousFailure = process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_FIND;
+  const previousDeleteFailure = process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE;
   process.env.COUNCIL_FAKE_KEYCHAIN_FILE = storagePath;
   delete process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_FIND;
+  delete process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE;
   const store = new MacOsKeychainSecretStore(
     fileURLToPath(new URL("../../test/fake-keychain.mjs", import.meta.url)),
   );
   try {
     assert.equal(await store.get("missing-provider"), undefined);
+    assert.equal(await store.delete("missing-provider"), false);
+    await store.set("existing-provider", "sk-secret");
+    assert.equal(await store.get("existing-provider"), "sk-secret");
+
+    process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE = "1";
+    await assert.rejects(
+      store.delete("existing-provider"),
+      /无法从系统 Keychain 删除 API Key/u,
+    );
+    delete process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE;
+    assert.equal(await store.delete("existing-provider"), true);
+    assert.equal(await store.get("existing-provider"), undefined);
+
     process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_FIND = "1";
     await assert.rejects(
       store.get("missing-provider"),
@@ -46,6 +61,11 @@ test("Keychain 不存在与命令故障使用不同语义", async () => {
       delete process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_FIND;
     } else {
       process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_FIND = previousFailure;
+    }
+    if (previousDeleteFailure === undefined) {
+      delete process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE;
+    } else {
+      process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE = previousDeleteFailure;
     }
     rmSync(directory, { recursive: true, force: true });
   }

@@ -259,10 +259,17 @@ function parseArgsJson(
 // ---------------------------------------------------------------------------
 // v19 资产库：MCP 与 HTTP 两个入口共用同一个加载函数，assets/ 领域只读结果。
 // ---------------------------------------------------------------------------
-const DEFAULT_ASSET_MAX_BYTES = 26_214_400;
+const DEFAULT_ASSET_MAX_BYTES = 104_857_600;
 const DEFAULT_ASSET_MAX_TOTAL_BYTES = 5_368_709_120;
 const DEFAULT_ASSET_MIME_ALLOWLIST = [
-  "image/png", "image/jpeg", "image/webp", "image/svg+xml", "model/gltf-binary", "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/svg+xml",
+  "video/mp4",
+  "video/webm",
+  "model/gltf-binary",
+  "application/pdf",
 ] as const;
 const DEFAULT_ASSET_THUMBNAIL_MAX_EDGE = 512;
 const DEFAULT_ASSET_THUMBNAIL_COMMAND = "sips";

@@ -1,6 +1,6 @@
 /**
  * @input  依赖：编排协议枚举
- * @output 导出：轮次策略（含同题盲答标记）、运行快照、Run/RuntimeBinding lease、共享上下文（含盲答屏蔽条件）与 Agent 调用类型
+ * @output 导出：轮次策略（含同题盲答标记）、运行快照（支持同事务 ensureRuntimeBindings）、Run/RuntimeBinding lease、共享上下文（含盲答屏蔽条件）与 Agent 调用类型
  * @pos    编排核心和外部适配器之间的严格类型契约
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -84,6 +84,11 @@ export interface CreateRunInput {
   topicId: string;
   plan: readonly RoundPlan[];
   policy: OrchestrationPolicy;
+  /**
+   * 可选：由存储在插入 Run 的同一事务内按轮次原子 ensure 并回填 runtimeBindingId，
+   * 彻底消除跨连接并发压缩关闭 idle Binding 与插入 Run 之间的窗口。
+   */
+  ensureRuntimeBindings?: readonly EnsureRuntimeBindingInput[];
 }
 
 export interface CouncilPublicMessage {

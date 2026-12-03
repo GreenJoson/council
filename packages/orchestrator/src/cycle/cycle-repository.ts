@@ -569,6 +569,39 @@ export function hasActiveOrchestrationRun(
   return row !== undefined;
 }
 
+export function listActiveDiscussionCycleTopicIds(
+  database: DatabaseSync,
+): readonly string[] {
+  const rows = database.prepare(`
+    SELECT topic_id
+    FROM discussion_cycles
+    WHERE status = 'active'
+    ORDER BY updated_at ASC, rowid ASC
+  `).all() as unknown as Array<{ topic_id: string }>;
+  return rows.map((row) => row.topic_id);
+}
+
+export function readLatestOrchestrationRun(
+  database: DatabaseSync,
+  topicId: string,
+): { id: string; status: string } | undefined {
+  const row = database.prepare(`
+    SELECT id, status
+    FROM orchestration_runs
+    WHERE topic_id = ?
+    ORDER BY updated_at DESC, rowid DESC
+    LIMIT 1
+  `).get(topicId) as unknown as { id: string; status: string } | undefined;
+  return row ? { id: row.id, status: row.status } : undefined;
+}
+
+export function readLatestOrchestrationRunStatus(
+  database: DatabaseSync,
+  topicId: string,
+): string | undefined {
+  return readLatestOrchestrationRun(database, topicId)?.status;
+}
+
 /**
  * 记录一次发言并把 cycle 推到状态机指定的下一个阶段。
  * 重放同一条消息是幂等的：turns 已包含该 messageId 时直接返回当前视图。

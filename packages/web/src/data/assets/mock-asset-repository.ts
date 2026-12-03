@@ -38,6 +38,8 @@ const IMPORT_TYPES: Record<string, { kind: AssetKind; mime: string }> = {
   jpeg: { kind: "image", mime: "image/jpeg" },
   webp: { kind: "image", mime: "image/webp" },
   svg: { kind: "image", mime: "image/svg+xml" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  webm: { kind: "video", mime: "video/webm" },
   glb: { kind: "model3d", mime: "model/gltf-binary" },
   pdf: { kind: "document", mime: "application/pdf" },
 };

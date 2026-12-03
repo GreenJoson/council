@@ -133,7 +133,10 @@ export async function startHttpHarness(
       closed = true;
       bundle.events.close();
       await closeServer(server);
-      await orchestration?.shutdown();
+      await Promise.all([
+        orchestration?.shutdown(),
+        bundle.mediaStudio.shutdown(config.shutdownTimeoutMs),
+      ]);
       orchestration?.close();
       try {
         database.close();

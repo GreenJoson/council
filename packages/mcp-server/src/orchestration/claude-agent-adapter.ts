@@ -66,6 +66,9 @@ function buildPrompt(input: AgentInvocation, maximum: number, events: AgentInvoc
 }
 
 function safeInvocationError(error: unknown): AgentInvocationError {
+  if (error instanceof AgentInvocationError) {
+    return error;
+  }
   const retryable = error instanceof ClaudeRuntimeError
     ? error.retryable
     : error instanceof Error && /超时|暂时|已取消/.test(error.message);
@@ -119,7 +122,6 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       const message = "Claude Agent 需要议题提供绝对项目目录。";
       throw new AgentInvocationError(message, false, message);
     }
-    const prompt = buildPrompt(input, this.options.maxContextChars, options.runtimeEvents);
     const eventMeta = {
       schemaVersion: 1 as const,
       runId: input.runId,
@@ -128,6 +130,7 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       runtimeBindingId: input.runtimeBindingId,
     };
     try {
+      const prompt = buildPrompt(input, this.options.maxContextChars, options.runtimeEvents);
       const model = this.options.getModel?.() ?? this.options.model;
       const response = await this.runtime.generate({
         prompt,

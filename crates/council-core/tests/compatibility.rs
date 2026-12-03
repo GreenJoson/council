@@ -30,9 +30,17 @@ fn workspace_root() -> PathBuf {
 fn ensure_node_migrator_built() {
     static NODE_BUILD: OnceLock<()> = OnceLock::new();
     NODE_BUILD.get_or_init(|| {
+        let root = workspace_root();
+        if std::env::var_os("COUNCIL_NODE_BUILT").is_some()
+            && root
+                .join("packages/mcp-server/dist/src/schema-migrator.js")
+                .is_file()
+        {
+            return;
+        }
         let status = Command::new("npm")
             .args(["run", "build", "--prefix", "packages/mcp-server"])
-            .current_dir(workspace_root())
+            .current_dir(root)
             .status()
             .expect("build Node migrator");
         assert!(status.success(), "Node migrator build must succeed");
@@ -521,7 +529,7 @@ fn opens_node_current_schema_and_preserves_cross_language_identity() {
         )
         .expect("binding triggers"),
     );
-    assert_eq!(user_version, 25);
+    assert_eq!(user_version, 27);
     assert_eq!(binding_tables, 3);
     assert_eq!(binding_triggers, 7); // 含审计追加 revision 与禁止覆盖触发器。
     drop(raw);
@@ -950,8 +958,8 @@ fn rejects_unmigrated_and_future_schema_versions() {
         .expect("future database")
         .execute_batch(
             "INSERT INTO schema_migrations (version, name, applied_at)
-             VALUES (26, 'future-schema', '2026-01-01T00:00:00.000Z');
-             PRAGMA user_version = 26;",
+             VALUES (28, 'future-schema', '2026-01-01T00:00:00.000Z');
+             PRAGMA user_version = 28;",
         )
         .expect("future schema fixture");
     assert!(matches!(

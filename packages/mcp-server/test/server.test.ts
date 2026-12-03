@@ -239,9 +239,9 @@ test("MCP 客户端可发现并组合 Council 工具", async () => {
       arguments: {
         topic_id: topicId,
         work_item_id: workItem.id,
-        status: "completed",
+        status: "in_progress",
         expected_version: workItem.version,
-        status_note: "协议用例通过。",
+        status_note: "协议用例通过，等待 PR 合入。",
       },
     });
     assert.equal(updated.isError, undefined);

@@ -60,6 +60,9 @@ if (operation === "find-generic-password") {
   writeEntries(entries);
   process.exit(0);
 } else if (operation === "delete-generic-password") {
+  if (process.env.COUNCIL_FAKE_KEYCHAIN_FAIL_DELETE === "1") {
+    process.exit(70);
+  }
   if (typeof entries[account] !== "string") {
     process.exit(44);
   }

@@ -21,7 +21,7 @@ import { normalizeProjectPath } from "../project-path.js";
 import { isProtectedProjectRelativePath } from "../project-path-policy.js";
 import type { Asset, AssetKind } from "../types.js";
 import { AssetRejectedError } from "./asset-errors.js";
-import { assetKindForMime, readImageDimensions, sniffAssetMime } from "./asset-sniff.js";
+import { assetKindForMime, imageBytesComplete, readImageDimensions, sniffAssetMime } from "./asset-sniff.js";
 import type { AssetStorage } from "./asset-storage.js";
 
 export interface IngestBytesInput {
@@ -129,12 +129,22 @@ export class AssetIngestor {
       throw new CouncilValidationError("资产必须归属一个项目目录。");
     }
     const { bytes } = input;
+    const maxBytes = this.storage.config.maxBytes;
+    if (bytes.byteLength === 0) {
+      throw new AssetRejectedError("unsupported_type", "资产内容不能为空。");
+    }
+    if (bytes.byteLength > maxBytes) {
+      throw new AssetRejectedError("too_large", `文件超过单个资产大小上限（${String(maxBytes)} 字节）。`);
+    }
     const mime = sniffAssetMime(bytes);
     if (!mime || !this.storage.config.mimeAllowlist.includes(mime)) {
       throw new AssetRejectedError(
         "unsupported_type",
         `文件内容不是允许的资产类型（允许：${this.storage.config.mimeAllowlist.join(", ")}）。`,
       );
+    }
+    if (!imageBytesComplete(bytes)) {
+      throw new AssetRejectedError("unsupported_type", "图像文件内容不完整或已截断。");
     }
     if (input.acceptKinds && !input.acceptKinds.includes(assetKindForMime(mime))) {
       throw new AssetRejectedError(

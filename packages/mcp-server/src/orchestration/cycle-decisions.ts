@@ -33,13 +33,20 @@ export function createCycleDecisionWriter(
       if (!body) {
         throw new Error("收敛结论正文为空，拒绝写入决策。");
       }
+      const rationale =
+        `圆桌讨论 ${input.cycleId} 收敛产出，正文取自 synthesis 消息 ${input.synthesisMessageId}。`;
+      const existing = database.listDecisionsByTopic(input.topicId).find(
+        (item) => item.rationale === rationale && item.status !== "superseded",
+      );
+      if (existing) {
+        return Promise.resolve({ id: existing.id });
+      }
       const topic = database.getTopic(input.topicId);
       const decision = database.createDecisionAsActor({
         topicId: input.topicId,
         title: topic.title,
         decision: body,
-        rationale:
-          `圆桌讨论 ${input.cycleId} 收敛产出，正文取自 synthesis 消息 ${input.synthesisMessageId}。`,
+        rationale,
         alternatives: [],
         // 只能是 proposed：接受与否是用户的判断，数据库层也会拒绝非人类写 accepted。
         status: "proposed",

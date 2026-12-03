@@ -1,15 +1,15 @@
 /**
  * @input  依赖：界面语言、AssetRepository、assetId、内容 revision、AssetsView 读好的资产库序列；use-assets 的 useAssetDetail、
- *         AssetThumbnail、asset-gallery 的翻页适配、components 的 Lightbox、资产文案表与 finalTargets
+ *         AssetThumbnail、asset-gallery 的翻页适配、components 的 Lightbox、MediaStudioDialog、资产文案表与 finalTargets
  * @output 导出：AssetDetail —— #/assets/<assetId>：标题栏位置与上一个/下一个、左栏原图大预览（两侧上一个/下一个箭头，
  *         随视口高度缩放，点击用 Lightbox 看原图，大图里按资产库顺序翻图片，关闭时详情页跟到最后看的那张）、
- *         右栏元数据、挂接列表、设为/取消 final、两步确认删除；大图未打开时 ←/→ 切换上一个/下一个资产
+ *         视频原生播放、提示词再创作、右栏元数据、挂接列表、设为/取消 final、两步确认删除；大图未打开时 ←/→ 切换上一个/下一个资产
  * @pos    资产库的详情态；读取失败时显示占位与返回链接，不白屏；删除成功后回到 #/assets
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Maximize2, RefreshCw, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Maximize2, RefreshCw, Sparkles, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buildHash } from "../../app/routes";
 import { Lightbox } from "../../components/Lightbox";
@@ -26,6 +26,8 @@ import {
 import { buildAssetLightboxNavigation, findAssetNeighbors } from "./asset-gallery";
 import { AssetThumbnail } from "./AssetThumbnail";
 import { useAssetDetail } from "./use-assets";
+import type { OrchestrationAdapter } from "../../types/orchestration";
+import { MediaStudioDialog } from "../media/MediaStudioDialog";
 
 export interface AssetDetailProps {
   repository: AssetRepository;
@@ -33,6 +35,7 @@ export interface AssetDetailProps {
   revision: unknown;
   /** 资产库序列（网格「全部」同序）；null 表示还没读到，此时不显示翻页。 */
   sequence: readonly Asset[] | null;
+  agents?: readonly OrchestrationAdapter[];
 }
 
 const LIST_HASH = buildHash({ view: "assets" });
@@ -52,12 +55,13 @@ function isTextEntry(target: EventTarget | null): boolean {
     && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
 }
 
-export function AssetDetail({ repository, assetId, revision, sequence }: AssetDetailProps) {
+export function AssetDetail({ repository, assetId, revision, sequence, agents = [] }: AssetDetailProps) {
   const { t, locale } = useI18n();
   const state = useAssetDetail(repository, assetId, revision);
   // 大图里正在看的资产 id；null 表示大图未打开。翻页只换这个 id，不改路由，避免详情页重挂载把大图关掉
   const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [mediaStudioOpen, setMediaStudioOpen] = useState(false);
   const { asset } = state;
   // 详情页上一个/下一个按资产库顺序走，换的是路由；详情页随之重挂载，序列由 AssetsView 保留
   const neighbors = findAssetNeighbors(sequence, assetId);
@@ -159,6 +163,8 @@ export function AssetDetail({ repository, assetId, revision, sequence }: AssetDe
                 <AssetThumbnail repository={repository} asset={asset} className="is-large" source="content" />
                 <span className="asset-preview-hint"><Maximize2 size={12} />{t("查看原图")}</span>
               </button>
+            ) : asset.kind === "video" && contentUrl ? (
+              <video className="asset-video-player" controls playsInline preload="metadata" src={contentUrl} />
             ) : (
               <AssetThumbnail repository={repository} asset={asset} className="is-large" />
             )}
@@ -194,6 +200,11 @@ export function AssetDetail({ repository, assetId, revision, sequence }: AssetDe
             <div><dt>SHA-256</dt><dd><code className="asset-sha">{asset.sha256}</code></dd></div>
             {asset.prompt ? <div><dt>{t("提示词")}</dt><dd className="asset-prompt">{asset.prompt}</dd></div> : null}
           </dl>
+          {asset.prompt ? (
+            <button className="secondary-button asset-recreate-button" type="button" onClick={() => setMediaStudioOpen(true)}>
+              <Sparkles size={14} />{t("以此提示词再创作")}
+            </button>
+          ) : null}
 
           <h2 id="asset-links-heading">{t("挂接")}</h2>
           {asset.links.length === 0 ? (
@@ -258,6 +269,15 @@ export function AssetDetail({ repository, assetId, revision, sequence }: AssetDe
           navigation={buildAssetLightboxNavigation(previewable, lightboxAsset.id, (next) => setLightboxAssetId(next.id))}
         />
       ) : null}
+      <MediaStudioDialog
+        isOpen={mediaStudioOpen}
+        initialMode={asset.kind === "video" ? "video" : "image"}
+        initialPrompt={asset.prompt ?? ""}
+        assetRepository={repository}
+        agents={agents}
+        onClose={() => setMediaStudioOpen(false)}
+        onCompleted={state.reload}
+      />
     </main>
   );
 }

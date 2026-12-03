@@ -72,8 +72,29 @@ describe("模型 ID 候选渲染", () => {
     expect(markup).toContain('value="kimi-code/k3-256k"');
   });
 
-  it("空列表提示选择模型", () => {
-    expect(renderEditor([])).toContain("请选择模型");
+  it("ACP 空列表默认可跟随 CLI 默认模型，远程接口空列表提示选择模型", () => {
+    expect(renderEditor([])).toContain("跟随 CLI 默认模型");
+    const remoteMarkup = renderToStaticMarkup(
+      <AgentDefinitionEditor
+        provider={{ ...PROVIDER, protocol: "openai-compatible", baseUrl: "https://api.example.com/v1" }}
+        modelCandidates={[]}
+        draft={DRAFT}
+        busyAction={null}
+        isAdding
+        isDirty={false}
+        identityLocked={false}
+        removable={false}
+        removeConfirming={false}
+        onDraftChange={() => {}}
+        onSave={() => {}}
+        onTest={() => {}}
+        onCancel={() => {}}
+        onRequestRemove={() => {}}
+        onCancelRemove={() => {}}
+        onRemove={() => {}}
+      />,
+    );
+    expect(remoteMarkup).toContain("请选择模型");
   });
 
   it("列表更新时仍显示草稿里上次选择的值", () => {

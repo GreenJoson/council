@@ -31,12 +31,15 @@ export function registerOrchestrationRoutes(app: Express, context: HttpRouteCont
     const { topicId } = parse(topicParamsSchema, request.params);
     sendSuccess(response, database.discussionGroup(topicId));
   });
-  app.put("/api/v1/topics/:topicId/discussion-group/:agentId", (request, response) => {
+  app.put("/api/v1/topics/:topicId/discussion-group/:agentId", async (request, response) => {
     const { topicId, agentId } = parse(z.object({ topicId: z.string().min(1), agentId: z.string().min(1) }), request.params);
     const patch = parse(z.object({ member: z.boolean().optional(), threshold: z.number().int().positive().safe().optional(),
       compact: z.boolean().optional() }).strict(), request.body);
     if (!database.discussionGroup(topicId).some(entry => entry.agentId === agentId)) throw new HttpError(404, "Agent 不存在。");
-    sendSuccess(response, database.updateDiscussionMember(topicId, agentId, patch));
+    const updated = orchestration
+      ? await orchestration.updateDiscussionMember(topicId, agentId, patch)
+      : database.updateDiscussionMember(topicId, agentId, patch);
+    sendSuccess(response, updated);
   });
   app.get("/api/v1/topics/:topicId/runtime-bindings", async (request, response) => {
     if (!orchestration) {

@@ -33,8 +33,7 @@
 | `selectors.ts` | 查询 | 提供可测试的议题文本搜索与状态筛选逻辑（filterTopics）、Markdown 顶层 mermaid 围栏提取（extractMermaidBlocks，逐行围栏状态机而非正则，不误提嵌套围栏）与架构档案聚合纯函数（computeAdrNumberAssignments 稳定 ADR 编号、buildArchitectureTimeline 演进时间线、aggregateConstraints 约束去重聚合、collectArchitectureDiagrams 图集提取）|
 | `section-collapse.ts` | 偏好 | 区块折叠状态的 localStorage 读写边界（通用 `createSectionSetStore`）：架构档案存「已收起」集合、默认全展开；上下文栏约束/证据/备选存「已展开」集合、默认全收起；只认已知区块 id，值损坏时回落默认 |
 | `theme.ts` | 偏好 | 浅色/深色主题的读取、应用与持久化唯一边界 |
-| `mention-parser.ts` | 查询 | 动态 Agent 召唤的纯函数层；统一按适配器绑定的 Actor ID 匹配，排除代码围栏并提供自动补全、连写多个 `@` 的同题召唤解析和前导召唤芯片（可多个）提取 |
-| `blind-answers.ts` | 查询 | 同题盲答纯函数：按 Run 时间窗把各 Agent 的回答配成一组、识别互评组与「已互评」，并生成一键互评给每位 Agent 的评审指令 |
+| `mention-parser.ts` | 查询 | 动态 Agent 召唤的纯函数层；支持 `@all` 全体可用 Bot 召唤、按适配器 alias/名称匹配、代码围栏排除、中文前置边界识别、连写多个 `@` 的顺序召唤解析和前导召唤芯片提取 |
 | `commit-association.ts` | 协议 | 把一个仓库内以逗号、空格或换行批量粘贴的 SHA 展开为独立提交，校验相对路径后编码为 `council-fix` 尾块，并为消息卡安全解码 |
 | `work-item-tree.ts` | 查询 | 把扁平实施项按 `parentId` 装成两层树并稳定排序；完成度只数叶子，父任务不进分母 |
 | `decision-package.ts` | 查询 | 计算议题 proposed/accepted 决策包状态，支持逐条或批量接受而不把列表压成单条结论 |

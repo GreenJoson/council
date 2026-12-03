@@ -13,6 +13,8 @@ import {
   findActiveMentionQuery,
   hasMentionAttempt,
   parseMention,
+  parseMentions,
+  toggleMentionInText,
 } from "../src/data/mention-parser";
 import type { OrchestrationAdapter } from "../src/types/orchestration";
 
@@ -182,5 +184,67 @@ describe("extractLeadingMentionChip", () => {
 
   it("只有召唤标记、没有其余正文时仍能提取（remainder 为空字符串）", () => {
     expect(extractLeadingMentionChip("@claude")).toEqual({ token: "claude", remainder: "" });
+  });
+});
+
+describe("parseMentions 与中文/@all 边界", () => {
+  it("@all / @bots / @全体 自动展开为全部可用 Bot 并保持顺序", () => {
+    expect(parseMentions("@all 各给一版架构方案", ADAPTERS)).toEqual({
+      adapterIds: ["claude-code", "agent-deepseek", "agent-kimi"],
+      instruction: "各给一版架构方案",
+    });
+    expect(parseMentions("@bots 汇总风险点", ADAPTERS)?.adapterIds).toEqual([
+      "claude-code",
+      "agent-deepseek",
+      "agent-kimi",
+    ]);
+    expect(parseMentions("@全体 请直接评估", ADAPTERS)?.adapterIds).toEqual([
+      "claude-code",
+      "agent-deepseek",
+      "agent-kimi",
+    ]);
+  });
+
+  it("中文与全角标点紧接 @ 时正确解析且不吞前文汉字", () => {
+    expect(parseMentions("帮我看下@claude 怎么拆模块", ADAPTERS)).toEqual({
+      adapterIds: ["claude-code"],
+      instruction: "帮我看下 怎么拆模块",
+    });
+    expect(parseMentions("收到，@deepseek、@kimi 补充评审", ADAPTERS)).toEqual({
+      adapterIds: ["agent-deepseek", "agent-kimi"],
+      instruction: "收到， 补充评审",
+    });
+    expect(findActiveMentionQuery("看下@ki", 5)).toEqual({ start: 2, query: "ki" });
+  });
+
+  it("toggleMentionInText 在中文行内点名处增删 token 并与 parseMentions 完全对齐", () => {
+    const claude = ADAPTERS[0]!;
+    const codex = ADAPTERS[1]!;
+    const deepseek = ADAPTERS[2]!;
+
+    const added = toggleMentionInText("看下@claude 怎么改", codex, ADAPTERS);
+    expect(added).toBe("看下@claude @codex 怎么改");
+    expect(parseMentions(added, ADAPTERS)).toEqual({
+      adapterIds: ["claude-code", "codex-shared"],
+      instruction: "看下 怎么改",
+    });
+
+    const removedClaude = toggleMentionInText(added, claude, ADAPTERS);
+    expect(removedClaude).toBe("看下@codex 怎么改");
+    expect(parseMentions(removedClaude, ADAPTERS)).toEqual({
+      adapterIds: ["codex-shared"],
+      instruction: "看下 怎么改",
+    });
+
+    const removedAll = toggleMentionInText(removedClaude, codex, ADAPTERS);
+    expect(removedAll).toBe("看下 怎么改");
+    expect(parseMentions(removedAll, ADAPTERS)).toBeNull();
+
+    const fromAllMinusOne = toggleMentionInText("@all 评估一下", deepseek, ADAPTERS);
+    expect(fromAllMinusOne).toBe("@claude @kimi 评估一下");
+    expect(parseMentions(fromAllMinusOne, ADAPTERS)?.adapterIds).toEqual([
+      "claude-code",
+      "agent-kimi",
+    ]);
   });
 });

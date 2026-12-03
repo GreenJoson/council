@@ -285,6 +285,7 @@ export class ClaudeRuntime {
     onStdoutChunk?: (chunk: string) => void,
     maxTotalOutputChars?: number,
     retainedOutputChars = this.config.maxOutputChars,
+    timeoutMs = this.config.claudeTimeoutMs,
   ): Promise<ProcessResult> {
     try {
       return await runBoundedProcess({
@@ -293,7 +294,7 @@ export class ClaudeRuntime {
         input,
         ...(cwd ? { cwd } : {}),
         ...(signal ? { signal } : {}),
-        timeoutMs: this.config.claudeTimeoutMs,
+        timeoutMs,
         killGraceMs: this.config.claudeKillGraceMs,
         maxOutputChars: retainedOutputChars,
         stdoutOverflow: onStdoutChunk ? "truncate" : "stop",
@@ -314,12 +315,31 @@ export class ClaudeRuntime {
   }
 
   async checkAvailability(): Promise<ClaudeAvailability> {
+    const probeTimeoutMs = Math.min(10_000, this.config.claudeTimeoutMs);
     try {
-      const versionResult = await this.#run(["--version"], "");
+      const versionResult = await this.#run(
+        ["--version"],
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        this.config.maxOutputChars,
+        probeTimeoutMs,
+      );
       if (versionResult.exitCode !== 0) {
         throw new Error("Claude Code 版本检查失败。");
       }
-      const authResult = await this.#run(["auth", "status"], "");
+      const authResult = await this.#run(
+        ["auth", "status"],
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        this.config.maxOutputChars,
+        probeTimeoutMs,
+      );
       const authJson = parseJsonObject(authResult.stdout);
       const authenticated = authJson?.loggedIn === true;
       const authMethod =

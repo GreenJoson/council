@@ -61,6 +61,27 @@ test("议题只可在 open 状态乐观更正，关闭保留记录并停用会�
       }),
       /已结束/,
     );
+    assert.throws(
+      () => database.createMessage({
+        topicId: created.id,
+        actorAlias: "human",
+        kind: "note",
+        content: "关闭后禁止继续发帖",
+      }),
+      /议题已关闭/,
+    );
+    assert.throws(
+      () => database.createDecision({
+        topicId: created.id,
+        title: "关闭后决策",
+        decision: "不应写入",
+        rationale: "议题已封口",
+        alternatives: [],
+        status: "proposed",
+        createdByAlias: "claude",
+      }),
+      /议题已关闭/,
+    );
   } finally {
     database.close();
     rmSync(directory, { recursive: true, force: true });

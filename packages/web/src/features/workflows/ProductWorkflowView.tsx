@@ -1,4 +1,10 @@
-/** 全局按产品轮次聚合，议题内直接操作同一轮次。执行、资产比较和派工沿用原页面。 */
+/**
+ * @input  依赖：工作区快照、项目/议题/轮次路由上下文、可用 Agent、待处理 revision 与任务入口
+ * @output 导出：ProductWorkflowView 全局/议题内产品工作流看板，并向轮次透传多模态生成后的 reload
+ * @pos    产品工作流装配层；执行、资产比较和派工沿用原页面，视觉产物完成后重读同一看板
+ *
+ * ⚠️ 一旦本文件被更新，务必更新以上注释
+ */
 import { useState } from "react";
 import type { WorkflowCandidate, WorkflowRound } from "council-orchestrator/product-workflow";
 import type { OrchestrationAdapter } from "../../types/orchestration";
@@ -294,7 +300,7 @@ export function ProductWorkflowView({
               )}
             />
           )}
-          {round && (topicId || round.id === focusId) && (
+          {round && (topicId || round.id === (selected || focusId)) && (
             <WorkflowRoundView
               key={round.id}
               round={round}
@@ -302,6 +308,7 @@ export function ProductWorkflowView({
               apply={apply}
               onTasks={onTasks}
               agents={agents}
+              onRefresh={reload}
             />
           )}
           {topicId && !round && !start && <p className="wf-muted">{t("此议题尚未关联产品版本。")}</p>}

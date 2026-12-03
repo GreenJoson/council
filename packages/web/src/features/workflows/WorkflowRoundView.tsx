@@ -1,3 +1,12 @@
+/**
+ * @input  依赖：产品工作流轮次/看板、写操作、可用 Agent、任务入口与可选刷新回调
+ * @output 导出：WorkflowRoundView 单轮详情、既有阶段/记录操作及带轮次闭环绑定的 AI 生图/生视频入口
+ * @pos    产品工作流轮次的用户操作面；既有 E2E 按钮文案保持稳定，多模态产物成功后通知看板重读
+ *
+ * ⚠️ 一旦本文件被更新，务必更新以上注释
+ */
+
+import { Sparkles } from "lucide-react";
 import { useState } from "react";
 import {
   workflowStages,
@@ -11,6 +20,7 @@ import { buildHash } from "../../app/routes";
 import { useI18n } from "../../i18n/I18nProvider";
 import { WorkflowEntryForm, type ApplyWorkflow } from "./WorkflowEntryForm";
 import { entryLabels, metricLabels, stageLabels, verdictLabels } from "./workflow-labels";
+import { MediaStudioDialog } from "../media/MediaStudioDialog";
 
 function evidenceLink(entry: WorkflowEntry) {
   if (entry.kind === "task" && entry.reference) return buildHash({ view: "tasks", taskId: entry.reference });
@@ -32,16 +42,19 @@ export function WorkflowRoundView({
   apply,
   onTasks,
   agents,
+  onRefresh,
 }: {
   round: WorkflowRound;
   board: WorkflowBoard;
   apply: ApplyWorkflow;
   onTasks?: () => void;
   agents?: OrchestrationAdapter[];
+  onRefresh?: () => void;
 }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [decision, setDecision] = useState("");
+  const [mediaStudioOpen, setMediaStudioOpen] = useState(false);
   const accepted = board.choices.filter(
     (c) => c.kind === "decision" && c.status !== "superseded" && round.topicIds.includes(c.topicId ?? ""),
   );
@@ -130,6 +143,9 @@ export function WorkflowRoundView({
           )}
           {onTasks && <button onClick={onTasks}>{t("分配任务")}</button>}
           {agents && <WorkflowImageAction round={round} agents={agents} apply={apply} />}
+          <button type="button" onClick={() => setMediaStudioOpen(true)}>
+            <Sparkles size={14} />{t("AI 生图 / 生视频")}
+          </button>
         </div>
       )}
       {related.length > 0 && (
@@ -228,6 +244,22 @@ export function WorkflowRoundView({
           );
         })}
       </ul>
+      <MediaStudioDialog
+        isOpen={mediaStudioOpen}
+        initialPrompt={`${round.product} · ${round.edition} — ${round.question}`}
+        context={{
+          ...(round.topicIds[0] ? { topicId: round.topicIds[0] } : {}),
+          ...(round.decisionId ? { decisionId: round.decisionId } : {}),
+          workflowRoundId: round.id,
+        }}
+        binding={{
+          workflowRound: { roundId: round.id, entryTitle: `${round.product} · ${round.edition}` },
+          ...(round.decisionId ? { assetLink: { targetKind: "decision" as const, targetId: round.decisionId, role: "output" as const } } : {}),
+        }}
+        agents={agents}
+        onClose={() => setMediaStudioOpen(false)}
+        onCompleted={() => onRefresh?.()}
+      />
     </article>
   );
 }

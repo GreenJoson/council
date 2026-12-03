@@ -23,6 +23,8 @@ const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/svg+xml": "svg",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
   "model/gltf-binary": "glb",
   "application/pdf": "pdf",
 };

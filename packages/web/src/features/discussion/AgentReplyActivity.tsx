@@ -143,6 +143,7 @@ const MIN_REVEAL_CHARS = 4;
 function StreamedDraft({ content }: { content: string }) {
   const [visibleContent, setVisibleContent] = useState("");
   const targetRef = useRef(content);
+  const previewRef = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
     targetRef.current = content;
@@ -172,8 +173,15 @@ function StreamedDraft({ content }: { content: string }) {
     return () => cancelAnimationFrame(animationFrame);
   }, [visibleContent, content]);
 
+  useEffect(() => {
+    const element = previewRef.current;
+    if (element) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [visibleContent]);
+
   return (
-    <pre className="agent-reply-preview">
+    <pre className="agent-reply-preview" ref={previewRef}>
       {visibleContent}
       <span className="agent-reply-caret" aria-hidden="true" />
     </pre>

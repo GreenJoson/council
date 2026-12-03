@@ -159,6 +159,45 @@ export class CycleDriver {
     return view;
   }
 
+  /** 进程重启恢复：推进停在终态动作或尚未创建下一阶段 Run 的活跃圆桌。 */
+  async recoverActiveCycles(): Promise<void> {
+    for (const topicId of this.#store.listActiveDiscussionCycleTopicIds()) {
+      try {
+        const active = this.#store.readActiveDiscussionCycle(topicId);
+        if (!active) {
+          continue;
+        }
+        const { action } = active;
+        if (
+          action.kind === "converge"
+          || action.kind === "done"
+          || action.kind === "abandon"
+        ) {
+          await this.advance(topicId);
+          continue;
+        }
+        if (action.kind === "invoke") {
+          const latestRun = this.#store.readLatestOrchestrationRun(topicId);
+          // 崩溃若发生在 createRun 落库 idle 之后、startRun 之前，重启扫描不会接管 idle，
+          // 这里直接启动该未开始的圆桌阶段 Run。
+          if (latestRun?.status === "idle") {
+            await this.#runner.startRun(latestRun.id);
+            continue;
+          }
+          if (
+            !this.#store.hasActiveOrchestrationRun(topicId)
+            && latestRun?.status !== "failed"
+            && latestRun?.status !== "cancelled"
+          ) {
+            await this.advance(topicId);
+          }
+        }
+      } catch (error: unknown) {
+        logger.warn("orchestration", `恢复圆桌讨论失败：topic=${topicId}`, error);
+      }
+    }
+  }
+
   /**
    * 推进一步：读当前状态，按状态机的判定决定召唤谁或如何结算。
    *

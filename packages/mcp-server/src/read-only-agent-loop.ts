@@ -390,10 +390,18 @@ export class ReadOnlyAgentLoop {
       }
       // 写入已在工作区落盘，后续回合只需回执；读取证据继续保持完整的调用/响应配对。
       if (edits.length) {
-        messages.push({ role: "user", content: "Council 编辑工具回执（文件可重新读取）：\n" + edits.join("\n") });
         assistantMessage.toolCalls = entries.map(entry => entry.call);
-        if (!entries.length) continue;
+        if (!entries.length) {
+          if (assistantMessage.content.trim()) {
+            messages.push({ role: "assistant", content: assistantMessage.content });
+          }
+          messages.push({ role: "user", content: "Council 编辑工具回执（文件可重新读取）：\n" + edits.join("\n") });
+          continue;
+        }
       }
+      const editReceiptSuffix = edits.length
+        ? "\nCouncil 编辑工具回执（文件可重新读取）：\n" + edits.join("\n")
+        : "";
       const toolMessageOverhead = entries.reduce(
         (total, entry) => total + entry.call.id.length,
         0,
@@ -405,6 +413,7 @@ export class ReadOnlyAgentLoop {
       const requiredAdditionalChars = messageChars(assistantMessage)
         + toolMessageOverhead
         + desiredBatchChars
+        + editReceiptSuffix.length
         + pressureInstruction.length;
       compactSeenBatchesUntil(
         messages,
@@ -418,6 +427,7 @@ export class ReadOnlyAgentLoop {
         this.config.toolLoopMaxContextChars
           - contextChars(messages)
           - toolMessageOverhead
+          - editReceiptSuffix.length
           - pressureInstruction.length,
       );
       const sharedBatchBudget = Math.min(
@@ -444,6 +454,9 @@ export class ReadOnlyAgentLoop {
           content: compactEvidence(entry, budgets[index] ?? 0),
         });
       });
+      if (edits.length) {
+        messages.push({ role: "user", content: "Council 编辑工具回执（文件可重新读取）：\n" + edits.join("\n") });
+      }
       if (excerpts.length) evidenceBatches.push(excerpts);
       if (sharedBatchBudget < desiredBatchChars) {
         forceContextFinal = true;

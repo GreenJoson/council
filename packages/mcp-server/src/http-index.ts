@@ -55,7 +55,11 @@ async function main(): Promise<void> {
         const forceClose = setTimeout(() => server.closeAllConnections(), config.shutdownTimeoutMs);
         forceClose.unref();
         try {
-          await Promise.all([serverClosed, orchestration?.shutdown()]);
+          await Promise.all([
+            serverClosed,
+            orchestration?.shutdown(),
+            bundle?.mediaStudio.shutdown(config.shutdownTimeoutMs),
+          ]);
         } finally {
           clearTimeout(forceClose);
           orchestration?.close();

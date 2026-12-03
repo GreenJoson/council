@@ -140,6 +140,8 @@ export class CouncilOrchestrationService {
   /** P3 流水线用例；生产工厂在构造后挂载，测试/嵌入场景可缺省（路由返回 503）。 */
   #pipelines: PipelineService | undefined;
   #teams: TeamService | undefined;
+  #codexRuntime: CodexRuntime | undefined;
+  #mediaStudio: { activeTaskCount: number; shutdown: (timeoutMs?: number) => Promise<void> } | undefined;
   #configurationTail = Promise.resolve();
   #runtimeBindingIdleTimer: ReturnType<typeof globalThis.setInterval> | undefined;
   #runtimeBindingIdleSweep: Promise<void> | null = null;
@@ -206,7 +208,10 @@ export class CouncilOrchestrationService {
       },
     });
     const runner: CycleRunner = {
-      createRun: async (topicId, plan) => await this.#product.createRun(topicId, plan),
+      createRun: async (topicId, plan) =>
+        await this.#product.createRun(topicId, plan, {
+          confirmationBeforeCompletion: false,
+        }),
       startRun: async (runId) => await this.#product.start(runId),
     };
     this.#cycles = new CycleDriver({
@@ -261,6 +266,18 @@ export class CouncilOrchestrationService {
   /** 挂载流水线用例；它依赖本服务的一次性调用与委派转发，只能在构造后注入。 */
   attachPipelines(pipelines: PipelineService): void {
     this.#pipelines = pipelines;
+  }
+
+  attachCodexRuntime(runtime: CodexRuntime): void {
+    this.#codexRuntime = runtime;
+  }
+
+  get codexRuntime(): CodexRuntime | undefined {
+    return this.#codexRuntime;
+  }
+
+  attachMediaStudio(studio: { activeTaskCount: number; shutdown: (timeoutMs?: number) => Promise<void> }): void {
+    this.#mediaStudio = studio;
   }
 
   get pipelines(): PipelineService | undefined {
@@ -381,6 +398,22 @@ export class CouncilOrchestrationService {
     return await this.#product.closeRuntimeBinding(bindingId, reason);
   }
 
+  async closeIdleAgentRuntimeBindings(
+    topicId: string,
+    agentId: string,
+    reason?: string,
+  ): Promise<readonly RuntimeBinding[]> {
+    return await this.#product.closeIdleAgentRuntimeBindings(topicId, agentId, reason);
+  }
+
+  async updateDiscussionMember(
+    topicId: string,
+    agentId: string,
+    patch: { member?: boolean; threshold?: number; compact?: boolean },
+  ) {
+    return await this.#product.updateDiscussionMember(topicId, agentId, patch);
+  }
+
   async closeTopicRuntimeBindings(topicId: string, reason?: string): Promise<readonly RuntimeBinding[]> {
     return await this.#product.closeTopicRuntimeBindings(topicId, reason);
   }
@@ -458,6 +491,7 @@ export class CouncilOrchestrationService {
     await this.#registry.syncDynamicAgents();
     await this.#registry.ensureFreshAvailability(true);
     await this.manager.recoverOnStartup();
+    await this.#cycles.recoverActiveCycles();
     // 委派管理器已恢复：流水线订阅终态并对账上次停在 running 的阶段。
     await this.#pipelines?.initialize();
     // 委派已恢复（中断的 Lead 已落终态）：结束 Lead 不再活跃的团队并同步 Worker 状态。
@@ -484,11 +518,19 @@ export class CouncilOrchestrationService {
     const cutoff = new Date(
       Date.now() - this.config.runtimeBindingIdleTimeoutMs,
     ).toISOString();
-    await this.#store.closeIdleRuntimeBindings(cutoff);
+    const closed = await this.#store.closeIdleRuntimeBindingsDetailed(cutoff);
+    await Promise.allSettled(
+      closed.map(async (binding) =>
+        await this.orchestrator.closeAdapterBinding(binding.agentId, binding.id)),
+    );
   }
 
   get activeTaskCount(): number {
-    return this.manager.activeTaskCount + (this.delegationManager?.activeTaskCount ?? 0);
+    return (
+      this.manager.activeTaskCount
+      + (this.delegationManager?.activeTaskCount ?? 0)
+      + (this.#mediaStudio?.activeTaskCount ?? 0)
+    );
   }
 
   async shutdown(): Promise<void> {
@@ -498,6 +540,7 @@ export class CouncilOrchestrationService {
     }
     await this.#runtimeBindingIdleSweep;
     this.#pipelines?.shutdown();
+    await this.#mediaStudio?.shutdown(this.config.orchestrationShutdownTimeoutMs);
     await this.delegationManager?.shutdown();
     await this.manager.shutdown();
     const bindings = await this.#store.listOpenRuntimeBindings();
@@ -666,6 +709,7 @@ export function createProductionOrchestrationService(
     factory,
     delegationManager,
   );
+  service.attachCodexRuntime(codexRuntime);
   // P3 流水线：独立数据库连接（schema 已由委派管理器的连接校验），一次性调用与委派都走本服务的转发，
   // 因而复用配置锁与生图执行者探针校验。
   const pipelineDatabase = new CouncilDatabase(councilConfig.databasePath, councilConfig.sqliteBusyTimeoutMs);

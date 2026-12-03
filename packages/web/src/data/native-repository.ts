@@ -6,6 +6,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { createApiUrl, jsonRequest, requestApiData } from "./http-client";
 import { deleteConfirmedTopic, deletionPreview } from "./topic-deletion";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -171,7 +172,17 @@ export class NativeCouncilRepository implements CouncilRepository {
 
   async closeTopic(topicId: string): Promise<WorkspaceSnapshot> {
     const generation = this.#settingsGeneration;
-    parseApiTopic(await this.#bridge.closeTopic({ topicId }));
+    const health = await this.#bridge.checkOrchestrationService?.().catch(() => undefined);
+    if (health?.reachable) {
+      await requestApiData(
+        fetch,
+        createApiUrl(health.baseUrl, `/api/v1/topics/${encodeURIComponent(topicId)}/actions/close`),
+        parseApiTopic,
+        jsonRequest({}),
+      );
+    } else {
+      parseApiTopic(await this.#bridge.closeTopic({ topicId }));
+    }
     this.#assertGeneration(generation);
     this.#activeTopicId = topicId;
     return this.loadWorkspace();
@@ -179,13 +190,16 @@ export class NativeCouncilRepository implements CouncilRepository {
 
   async publishMessage(input: PublishMessageInput): Promise<WorkspaceSnapshot> {
     const generation = this.#settingsGeneration;
+    const activeBefore = this.#activeTopicId;
     parseApiMessage(await this.#bridge.postMessage({
       topicId: input.topicId,
       kind: input.kind,
       content: input.content,
     }));
     this.#assertGeneration(generation);
-    this.#activeTopicId = input.topicId;
+    if (!this.#activeTopicId || this.#activeTopicId === activeBefore) {
+      this.#activeTopicId = input.topicId;
+    }
     return this.loadWorkspace();
   }
 
@@ -330,17 +344,28 @@ export class NativeCouncilRepository implements CouncilRepository {
       }
       offset = page.nextOffset;
     }
-    const activeTopicId = topics.some((topic) => topic.id === this.#activeTopicId)
+    const initialTopicId = topics.some((topic) => topic.id === this.#activeTopicId)
       ? this.#activeTopicId
       : topics[0]?.id;
-    const detail = activeTopicId
+    let detail = initialTopicId
       ? parseApiTopicDetail(await this.#bridge.getTopic({
-        topicId: activeTopicId,
+        topicId: initialTopicId,
         messageLimit: this.#messagePageSize,
         messageOffset: 0,
       }))
       : undefined;
     this.#assertGeneration(generation);
+    const activeTopicId = topics.some((topic) => topic.id === this.#activeTopicId)
+      ? this.#activeTopicId
+      : initialTopicId;
+    if (activeTopicId && activeTopicId !== initialTopicId) {
+      detail = parseApiTopicDetail(await this.#bridge.getTopic({
+        topicId: activeTopicId,
+        messageLimit: this.#messagePageSize,
+        messageOffset: 0,
+      }));
+      this.#assertGeneration(generation);
+    }
     this.#topics = topics;
     this.#activeTopicId = activeTopicId;
     this.#observedRevision = status.revision;

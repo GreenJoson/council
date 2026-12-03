@@ -1,13 +1,13 @@
 /**
- * @input  依赖：界面语言、AssetRepository、内容 revision、导入入口回调；use-assets 的 useAssetPage / useUnlinkedCleanup、AssetThumbnail、kind 文案表
+ * @input  依赖：界面语言、AssetRepository、内容 revision、可用 Agent、导入入口回调；use-assets、AssetThumbnail、MediaStudioDialog 与 kind 文案表
  * @output 导出：AssetGrid —— #/assets 列表态：kind 筛选、「只看未引用」开关、缩略图网格（卡片链接到 #/assets/<id>）、上一页/下一页分页，
- *         以及头部「清理未引用」：window.confirm 报出数量后软删除当前项目所有未挂任何目标的资产（不受 kind 筛选影响），完成后重读并提示数量
+ *         以及头部「AI 生图 / 生视频」「清理未引用」；生成/清理完成后重读资产列表
  * @pos    资产库的网格视图；页大小取仓储的 pageSize（VITE_COUNCIL_ASSET_PAGE_SIZE），筛选变化时回到第一页
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { ChevronLeft, ChevronRight, Eraser, FolderInput, RefreshCw, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eraser, FolderInput, RefreshCw, Sparkles, Star } from "lucide-react";
 import { useState } from "react";
 import { buildHash } from "../../app/routes";
 import type { AssetRepository } from "../../data/assets/asset-repository";
@@ -16,18 +16,22 @@ import { ASSET_KINDS, type AssetKind } from "../../types/assets";
 import { ASSET_KIND_LABELS, formatByteSize } from "./asset-labels";
 import { AssetThumbnail } from "./AssetThumbnail";
 import { useAssetPage, useUnlinkedCleanup } from "./use-assets";
+import type { OrchestrationAdapter } from "../../types/orchestration";
+import { MediaStudioDialog } from "../media/MediaStudioDialog";
 
 export interface AssetGridProps {
   repository: AssetRepository;
   revision: unknown;
   onImport: () => void;
+  agents?: readonly OrchestrationAdapter[];
 }
 
-export function AssetGrid({ repository, revision, onImport }: AssetGridProps) {
+export function AssetGrid({ repository, revision, onImport, agents = [] }: AssetGridProps) {
   const { t } = useI18n();
   const [kind, setKind] = useState<AssetKind | "">("");
   const [unlinked, setUnlinked] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [mediaStudioOpen, setMediaStudioOpen] = useState(false);
   const { page, isLoading, error, reload } = useAssetPage(repository, { kind, unlinked }, offset, revision);
   const cleanup = useUnlinkedCleanup(repository, reload);
   const items = page?.items ?? [];
@@ -40,6 +44,7 @@ export function AssetGrid({ repository, revision, onImport }: AssetGridProps) {
       <header className="assets-view-header">
         <h1>{t("资产库")}</h1>
         <div className="assets-view-actions">
+          <button type="button" onClick={() => setMediaStudioOpen(true)}><Sparkles size={13} />{t("AI 生图 / 生视频")}</button>
           <button type="button" disabled={isLoading} onClick={reload}><RefreshCw size={13} />{t("刷新")}</button>
           <button
             type="button"
@@ -139,6 +144,13 @@ export function AssetGrid({ repository, revision, onImport }: AssetGridProps) {
           </button>
         </nav>
       ) : null}
+      <MediaStudioDialog
+        isOpen={mediaStudioOpen}
+        assetRepository={repository}
+        agents={agents}
+        onClose={() => setMediaStudioOpen(false)}
+        onCompleted={reload}
+      />
     </main>
   );
 }

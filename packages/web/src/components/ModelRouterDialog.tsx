@@ -1,7 +1,7 @@
 /**
- * @input  依赖：界面语言上下文、OrchestrationRepository 的 ModelRouter CRUD、BrandGlyph、单项编辑器与 ClientConfigPanel
- * @output 导出：ModelRouterDialog 固定高度模型路由台（含「客户端接入」分区）与系统/模板身份判定
- * @pos    Council 桌面/Web 的 Provider 连接、受控品牌身份、Agent 模型、@alias 与 Claude/Codex 客户端接入管理入口
+ * @input  依赖：界面语言上下文、OrchestrationRepository 的 ModelRouter CRUD、可用 Agent、BrandGlyph、单项编辑器、ClientConfigPanel 与 MediaSettingsPanel
+ * @output 导出：ModelRouterDialog 固定高度模型路由台（含「客户端接入」「多模态生图 / 生视频」分区）与系统/模板身份判定
+ * @pos    Council 桌面/Web 的 Provider 连接、受控品牌身份、Agent 模型、@alias、客户端接入与多模态生成配置入口
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Cloud,
   LoaderCircle,
+  Palette,
   Plug,
   Plus,
   ShieldCheck,
@@ -27,10 +28,12 @@ import type {
   ProviderCatalogEntry,
   ProviderProfile,
 } from "../types/model-router";
+import type { OrchestrationAdapter } from "../types/orchestration";
 import { useModelDiagnostics } from "../hooks/useModelDiagnostics";
 import { AgentPortrait } from "./AgentPortrait";
 import { BrandGlyph } from "./BrandGlyph";
 import { ClientConfigPanel } from "./ClientConfigPanel";
+import { MediaSettingsPanel } from "./MediaSettingsPanel";
 import {
   AgentDefinitionEditor,
   type AgentDefinitionDraft,
@@ -41,6 +44,7 @@ import {
 export interface ModelRouterDialogProps {
   isOpen: boolean;
   repository: OrchestrationRepository;
+  agents?: readonly OrchestrationAdapter[];
   onClose: () => void;
   onChanged: () => void;
 }
@@ -50,7 +54,8 @@ type Selection =
   | { kind: "provider"; id: string }
   | { kind: "new-agent"; providerId: string }
   | { kind: "new-provider"; templateId: string }
-  | { kind: "client-config" };
+  | { kind: "client-config" }
+  | { kind: "media-settings" };
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "模型路由操作失败";
@@ -194,6 +199,7 @@ function RouterListButton({
 export function ModelRouterDialog({
   isOpen,
   repository,
+  agents = [],
   onClose,
   onChanged,
 }: ModelRouterDialogProps) {
@@ -289,6 +295,16 @@ export function ModelRouterDialog({
   // 客户端接入不依赖 Model Router 表单：清空两侧编辑器，由面板自取状态
   function selectClientConfig(): void {
     setSelection({ kind: "client-config" });
+    setAgentForm(null);
+    setProviderForm(null);
+    setCatalogOpen(false);
+    setRemoveConfirming(false);
+    setErrorMessage(null);
+    setResultMessage(null);
+  }
+
+  function selectMediaSettings(): void {
+    setSelection({ kind: "media-settings" });
     setAgentForm(null);
     setProviderForm(null);
     setCatalogOpen(false);
@@ -536,6 +552,22 @@ export function ModelRouterDialog({
                     </button>
                   </div>
                 </div>
+                <div className="model-router-nav-section">
+                  <span className="model-router-nav-label">MEDIA STUDIO</span>
+                  <div className="model-router-list">
+                    <button
+                      className={`model-router-list-item ${selection?.kind === "media-settings" ? "is-selected" : ""}`}
+                      type="button"
+                      aria-pressed={selection?.kind === "media-settings"}
+                      onClick={selectMediaSettings}
+                    >
+                      <span className="model-router-list-icon"><Palette size={17} /></span>
+                      <span className="model-router-list-copy"><strong>{t("多模态生图 / 生视频")}</strong><small>IMAGE · VIDEO · PROMPT</small></span>
+                      <span />
+                      <ChevronRight className="model-router-list-chevron" size={15} />
+                    </button>
+                  </div>
+                </div>
                 <div className="agent-provider-catalog">
                   <button className="agent-provider-add-button" type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen((open) => !open)}>
                     <Plus size={16} /><span>{t("连接 Provider")}</span><em>{String(snapshot.catalog.providers.length)}</em>
@@ -564,6 +596,8 @@ export function ModelRouterDialog({
               <main className="model-router-workbench">
                 {selection?.kind === "client-config" ? (
                   <ClientConfigPanel repository={repository} />
+                ) : selection?.kind === "media-settings" ? (
+                  <MediaSettingsPanel agents={agents} />
                 ) : agentForm && agentProvider ? (
                   <AgentDefinitionEditor
                     agent={selectedAgent}

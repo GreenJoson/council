@@ -587,7 +587,7 @@ export class WorkItemRepository {
         SELECT 1 FROM work_item_delegations WHERE work_item_id = ? AND status IN ('queued','executing','reviewing','changes_requested')
         LIMIT 1`).get(input.workItemId)) throw new CouncilConflictError("委派正在执行，请在本轮结束后同步 PR。");
       const delivery = input.verifiedDelivery ?? workItemFromRow(current).delivery;
-      if (input.status === "completed" && current.status !== "completed" && current.kind === "code" && current.source !== "pipeline") {
+      if (input.status === "completed" && current.status !== "completed" && current.kind === "code" && current.source !== "pipeline" && current.origin !== "review_finding") {
         if ((!delivery?.prs.length && delivery?.mode !== "acceptance") || delivery?.prs.some(pr => pr.state !== "merged")) {
           throw new CouncilConflictError("代码任务需要关联 PR 并全部合入目标分支。");
         }

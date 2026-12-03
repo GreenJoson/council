@@ -224,6 +224,7 @@ export class HttpCouncilRepository implements CouncilRepository {
   }
 
   async publishMessage(input: PublishMessageInput): Promise<WorkspaceSnapshot> {
+    const selectionBefore = this.#selectionRequestId;
     await this.#requestMutation(
       createApiUrl(
         this.#baseUrl,
@@ -235,7 +236,7 @@ export class HttpCouncilRepository implements CouncilRepository {
       },
       parseApiMessage,
     );
-    return this.#reloadAfterMutation(input.topicId);
+    return this.#reloadAfterMutation(input.topicId, selectionBefore);
   }
 
   async acceptDecisions(topicId: string, decisionIds: string[]): Promise<WorkspaceSnapshot> {
@@ -662,7 +663,10 @@ export class HttpCouncilRepository implements CouncilRepository {
     );
   }
 
-  async #reloadAfterMutation(topicId: string): Promise<WorkspaceSnapshot> {
+  async #reloadAfterMutation(
+    topicId: string,
+    expectedSelectionRequestId?: number,
+  ): Promise<WorkspaceSnapshot> {
     const existingLoad = this.#loadPromise;
     if (existingLoad) {
       try {
@@ -671,7 +675,12 @@ export class HttpCouncilRepository implements CouncilRepository {
         // 写入已成功，必须丢弃写入前的旧读取并重新校准。
       }
     }
-    this.#activeTopicId = topicId;
+    if (
+      expectedSelectionRequestId === undefined
+      || this.#selectionRequestId === expectedSelectionRequestId
+    ) {
+      this.#activeTopicId = topicId;
+    }
     return this.loadWorkspace();
   }
 

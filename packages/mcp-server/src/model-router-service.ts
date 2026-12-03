@@ -183,7 +183,7 @@ function normalizeModel(value: string, protocol: ProviderProtocol, enabled: bool
   if (normalized.length > MAX_MODEL_CHARS) {
     invalid(`模型 ID 不能超过 ${String(MAX_MODEL_CHARS)} 个字符。`);
   }
-  if (enabled && protocol !== "codex-cli" && !normalized) {
+  if (enabled && protocol === "openai-compatible" && !normalized) {
     invalid("启用该 Agent 前必须填写模型 ID。");
   }
   return normalized;
@@ -367,7 +367,7 @@ export class ModelRouterService {
       );
     }
     if (provider.requiresApiKey && (!provider.credentialRef || !await this.secrets.has(provider.credentialRef))) return false;
-    return provider.protocol === "codex-cli" || Boolean(agent.model);
+    return true;
   }
 
   async snapshot(): Promise<ModelRouterSnapshot> {

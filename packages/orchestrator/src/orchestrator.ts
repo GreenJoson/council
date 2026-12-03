@@ -1,6 +1,6 @@
 /**
  * @input  依赖：CouncilStore、AgentAdapter、状态类型与可判定错误
- * @output 导出：可分离 begin/drive、双 lease 心跳、适配器代次 fencing、显式安全失败消息的 CouncilOrchestrator 与重启分类
+ * @output 导出：可分离 begin/drive、同事务 ensureRuntimeBindings 透传、双 lease 心跳、适配器代次 fencing、显式安全失败消息的 CouncilOrchestrator 与重启分类
  * @pos    人工门、双 lease、适配器热替换、超时、重试、取消和失败恢复的唯一领域实现；
  *         普通召唤解析 Agent 的末行分类标记，同题盲答轮次（plan[].blind）按 Run 创建时间屏蔽同一 Run 里其他 Agent 的回答
  *
@@ -193,6 +193,15 @@ function normalizeInput(input: CreateRunInput): CreateRunInput {
     }
   });
 
+  if (
+    input.ensureRuntimeBindings !== undefined &&
+    input.ensureRuntimeBindings.length !== plan.length
+  ) {
+    throw new OrchestrationConfigError(
+      "ensureRuntimeBindings 数量必须与轮次计划一致。",
+    );
+  }
+
   return {
     topicId,
     plan,
@@ -209,6 +218,9 @@ function normalizeInput(input: CreateRunInput): CreateRunInput {
         beforeCompletion: policy.confirmation.beforeCompletion,
       },
     },
+    ...(input.ensureRuntimeBindings
+      ? { ensureRuntimeBindings: input.ensureRuntimeBindings }
+      : {}),
   };
 }
 
@@ -641,6 +653,7 @@ export class CouncilOrchestrator {
 
   async createRun(input: CreateRunInput): Promise<OrchestrationRun> {
     const normalized = normalizeInput(input);
+    const ensureSpecs = normalized.ensureRuntimeBindings;
     const plan = normalized.plan.map((round) => {
       if (round.bindingRevision) {
         return round;
@@ -651,8 +664,8 @@ export class CouncilOrchestrator {
         : round;
     });
     if (
-      plan.some((round) =>
-        !round.bindingRevision || !round.runtimeBindingId
+      plan.some((round, index) =>
+        !round.bindingRevision || (!round.runtimeBindingId && !ensureSpecs?.[index])
       )
     ) {
       throw new OrchestrationConfigError(
@@ -661,6 +674,7 @@ export class CouncilOrchestrator {
     }
     const run = await this.store.createRun({ ...normalized, plan });
     assertPersistedRun(run);
+    assertExecutionBindingsFrozen(run);
     return run;
   }
 
@@ -1090,6 +1104,8 @@ export class CouncilOrchestrator {
           processInstanceId: lease.ownerId,
         }).then((updated) => {
           binding = updated;
+        }).catch(() => {
+          streamingTransition = undefined;
         });
       };
       try {

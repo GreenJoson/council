@@ -142,7 +142,7 @@ export function createProductionAcpRuntimeRegistry(
         DSH_PERMISSION_MODE: workspaceWrite ? "workspace-write" : "read-only",
         ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
       }),
-      declaredCapabilities: ["text", "repository_read", "repository_write", "shell_write", "session_resume"],
+      declaredCapabilities: ["text", "repository_read", "git_diff", "repository_write", "shell_write", "session_resume"],
       limitationWhenUnavailable: "请检查 DeepSeek Harness 的 dsh 命令及 Provider 凭据。",
     },
     {
@@ -175,7 +175,7 @@ export function createProductionAcpRuntimeRegistry(
       modelSelection: "session-config",
       requiredSessionMode: "plan",
       buildLaunchArgs: () => ["acp", "--sandbox", "--include-default-customizations=false"],
-      declaredCapabilities: ["text", "repository_read", "session_resume"],
+      declaredCapabilities: ["text", "repository_read", "git_diff", "session_resume"],
       limitationWhenUnavailable: "请先安装官方 Antigravity CLI 并通过 agy 完成登录。",
     },
     {

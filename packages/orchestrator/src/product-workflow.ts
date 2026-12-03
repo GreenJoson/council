@@ -129,15 +129,28 @@ export function createWorkflowRound(input: Extract<WorkflowCommand, { type: "sta
   };
 }
 
+function sameEntryValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+  }
+  return left === right;
+}
+
 type RoundChange = Extract<WorkflowCommand, { expectedVersion: number }>;
 export function changeWorkflowRound(round: WorkflowRound, command: RoundChange): WorkflowRound {
   if (command.type === "topic" && round.topicIds.includes(command.topicId)) return round;
   if (command.type === "entry") {
     const previous = round.entries.find((item) => item.id === command.entry.id);
     if (previous) {
-      const keys = Object.keys(command.entry) as Array<keyof WorkflowEntry>;
+      const keys = new Set([
+        ...Object.keys(previous),
+        ...Object.keys(command.entry),
+      ]) as Set<keyof WorkflowEntry>;
       check(
-        keys.every((key) => previous[key] === command.entry[key]),
+        [...keys].every((key) =>
+          (key === "assetIds" && command.entry.assetIds === undefined)
+            || sameEntryValue(previous[key], command.entry[key]),
+        ),
         "记录标识已被使用，请重新打开表单。",
       );
       return round;
@@ -193,7 +206,11 @@ export function changeWorkflowRound(round: WorkflowRound, command: RoundChange):
     check(valid, "请填写可回查的 HTTP 或 HTTPS 链接。");
   }
   const parent = round.entries.find((e) => e.id === entry.reference);
-  if (["package", "video", "submitted", "reviewing", "unconfirmed", "published"].includes(entry.kind)) {
+  const generatedVideo = entry.kind === "video" && Boolean(entry.assetIds?.length);
+  if (
+    ["package", "submitted", "reviewing", "unconfirmed", "published"].includes(entry.kind) ||
+    (entry.kind === "video" && (!generatedVideo || Boolean(entry.reference)))
+  ) {
     check(parent?.kind === "build", "请关联本轮已验收的构建。");
   }
   if (entry.kind === "campaign") {

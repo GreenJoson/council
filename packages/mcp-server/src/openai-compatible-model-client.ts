@@ -493,7 +493,7 @@ export class OpenAICompatibleModelClient {
       const models = new Map<string, DiscoveredModel>();
       for (const item of parsed.data) {
         const id = observedModel(item?.id);
-        if (!id) throw new OpenAICompatibleRuntimeError("模型 ID 格式无效。", false, "invalid_response");
+        if (!id) continue;
         if (!models.has(id)) models.set(id, discoveredModel(id, item.display_name ?? item.name, item.description));
       }
       return [...models.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

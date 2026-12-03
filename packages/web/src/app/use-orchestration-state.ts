@@ -1,13 +1,13 @@
 /**
  * @input  依赖：React、OrchestrationRepository（含 SSE 订阅）、Agent 委派 hook、界面语言、编排领域类型
  * @output 导出：useOrchestrationState —— 编排快照、能力/运行两类错误与重试、忙碌动作、实施项委派状态，
- *         以及 @ 召唤 run（连写多个 @ 时为同题盲答）、圆桌（开局/答问/提交修复/放弃）、自动轮次（启动/取消/恢复/确认）、持久会话开关写操作
+ *         以及 @ 召唤 run（含多 Bot / 全部 Bots 依次回答）、圆桌（开局/答问/提交修复/放弃）、自动轮次（启动/取消/恢复/确认）、持久会话开关写操作
  * @pos    App 壳的编排控制器：能力快照独立于内容加载；当前议题变化时重新 selectTopic 拉取该议题的运行态
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MentionPublishRequest } from "../features/discussion/Composer";
 import { getErrorMessage } from "../data/error-message";
 import type { OrchestrationRepository } from "../data/orchestration-repository";
@@ -31,6 +31,8 @@ export function useOrchestrationState(
   const [runsErrorMessage, setRunsErrorMessage] = useState<string | null>(null);
   const [capabilitiesLoadAttempt, setCapabilitiesLoadAttempt] = useState(0);
   const [runsLoadAttempt, setRunsLoadAttempt] = useState(0);
+  const activeTopicIdRef = useRef(activeTopicId);
+  activeTopicIdRef.current = activeTopicId;
 
   useEffect(() => {
     let active = true;
@@ -60,11 +62,24 @@ export function useOrchestrationState(
   const workItemDelegations = useWorkItemDelegations(
     orchestrationRepository,
     activeTopicId,
-    orchestration,
+    orchestration?.revision,
   );
 
   useEffect(() => {
     if (!activeTopicId) {
+      setOrchestration((current) =>
+        current && current.activeTopicId
+          ? {
+              ...current,
+              activeTopicId: undefined,
+              runs: [],
+              runtimeBindings: [],
+              cycle: null,
+              discussionGroup: undefined,
+              agentOutputs: [],
+            }
+          : current,
+      );
       return;
     }
     let active = true;
@@ -113,12 +128,13 @@ export function useOrchestrationState(
   async function triggerMentionRun(
     mention: MentionPublishRequest,
     requestMessageId: string,
+    targetTopicId = activeTopicId,
   ): Promise<void> {
     setBusyAction("create");
     setRunsErrorMessage(null);
     try {
       const created = await orchestrationRepository.createRun({
-        topicId: activeTopicId,
+        topicId: targetTopicId,
         confirmationBeforeCompletion: false,
         plan: mention.adapterIds.map((adapterId) => ({
           adapterId,
@@ -130,7 +146,9 @@ export function useOrchestrationState(
       });
       setBusyAction(`start:${created.id}`);
       const snapshot = await orchestrationRepository.startRun(created.id);
-      setOrchestration(snapshot);
+      if (!snapshot.activeTopicId || snapshot.activeTopicId === activeTopicIdRef.current) {
+        setOrchestration(snapshot);
+      }
       setToastMessage(t("消息已发布，Agent 正在回复"));
     } catch (error: unknown) {
       setRunsErrorMessage(t("消息已发布，但自动回应启动失败：{message}", {

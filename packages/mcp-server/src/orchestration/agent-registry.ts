@@ -407,12 +407,22 @@ export class AgentRegistry {
           await this.#closeAgentRuntimeBindings(agent.id, "configuration-changed");
         }
         binding = this.#ephemeralAgentFactory(agent, provider);
-        if (agent.persona) {
+        {
           const adapter = binding.adapter;
           binding.adapter = {
             adapterId: adapter.adapterId,
-            invoke: (input, options) => adapter.invoke({ ...input,
-              personaContext: budget => personaContext(agent.persona, budget) }, options),
+            invoke: (input, options) => {
+              const latestPersona =
+                this.#modelRouter?.getAgent(agent.id)?.persona
+                ?? this.#fallbackRouterStore?.getAgent(agent.id)?.persona
+                ?? agent.persona;
+              return adapter.invoke(
+                latestPersona
+                  ? { ...input, personaContext: budget => personaContext(latestPersona, budget) }
+                  : input,
+                options,
+              );
+            },
             ...(adapter.closeBinding ? { closeBinding: (id: string) => adapter.closeBinding!(id) } : {}),
           };
         }

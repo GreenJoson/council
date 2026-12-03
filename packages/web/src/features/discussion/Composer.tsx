@@ -1,20 +1,16 @@
 /**
  * @input  依赖：界面语言上下文、当前项目名、消息类型、议题开放状态、同步/发布状态、提交回调、关联 commit、引用种子与自动轮次快照
- *         （用于 @claude/@codex 召唤自动补全、可用性与"每议题一个活动 run"冲突判断）
- * @output 导出：Composer 公开回复编辑器、结构化关联提交、「引用图片」/粘贴图片（use-composer-images）与已决议题 @Agent 禁用边界
+ *         （用于 @Agent / @all 召唤自动补全、全部 Bots 模式、可用性与"每议题一个活动 run"冲突判断）
+ * @output 导出：Composer 公开回复编辑器（含「@ 点名 / 全部 Bots / 仅发帖」模式切换与快捷 Bot 点名条）、结构化关联提交、
+ *         「引用图片」/粘贴图片（use-composer-images）、按议题隔离草稿与已决议题召唤禁用边界
  * @pos    将用户可见结论发布到共享 Council 时间线，并承接消息卡片发起的引用回复；
- *         图片以 `![说明](council-asset:<id>)` 插在光标处，字节只进 Council 资产库；
- *         草稿以 "@claude"/"@codex" 开头时额外把发布翻译成一次自动 run；连写多个召唤（如 "@claude @codex"）
- *         时各答一轮，后面的成员可见本批次已有回复
- *         （召唤解析见 data/mention-parser.ts，冲突判断复用 AutoRoundsPanel 的
- *         getCreateRunBlockedReason，保持与自动轮次面板同一套互斥规则）；
- *         人工发言直接存为 note，普通 @ 回复由 Agent 随正文标记类型。
+ *         支持 @ 点名（含 @all 与点击快捷芯片）、全部可用 Bots 依次作答、以及在运行期间不中断讨论的仅发帖模式
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
 import { AgentPortrait } from "../../components/AgentPortrait";
-import { Bot, FolderGit2, GitCommitHorizontal, ImagePlus, Link2, ListTodo, MessagesSquare, Plus, Send, TriangleAlert, Workflow, X } from "lucide-react";
+import { AtSign, Bot, FolderGit2, GitCommitHorizontal, ImagePlus, Link2, ListTodo, MessageSquareText, MessagesSquare, Plus, Send, TriangleAlert, Users, Workflow, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
@@ -29,6 +25,7 @@ import {
   getMentionToken,
   hasMentionAttempt,
   parseMentions,
+  toggleMentionInText,
 } from "../../data/mention-parser";
 import type { MessageKind, SyncState } from "../../types/council";
 import type { OrchestrationAdapter, OrchestrationSnapshot } from "../../types/orchestration";
@@ -82,6 +79,144 @@ export interface ComposerProps {
   onOpenPipelineCreate?: (draft: string) => void;
 }
 
+export type ComposerCallMode = "mention" | "all" | "none";
+
+export interface ComposerDraftFields {
+  content: string;
+  callMode: ComposerCallMode;
+  isCommitEditorOpen: boolean;
+  commitDrafts: CommitAssociationDraft[];
+}
+
+export interface TopicComposerDraft extends ComposerDraftFields {
+  generation: number;
+}
+
+const EMPTY_DRAFT_FIELDS: ComposerDraftFields = {
+  content: "",
+  callMode: "mention",
+  isCommitEditorOpen: false,
+  commitDrafts: [],
+};
+
+export class ComposerDraftSession {
+  #activeTopicId: string;
+  #fields: ComposerDraftFields = { ...EMPTY_DRAFT_FIELDS };
+  #generation = 0;
+  readonly #drafts = new Map<string, TopicComposerDraft>();
+
+  constructor(initialTopicId: string) {
+    this.#activeTopicId = initialTopicId;
+  }
+
+  get activeTopicId(): string {
+    return this.#activeTopicId;
+  }
+
+  get fields(): ComposerDraftFields {
+    return this.#fields;
+  }
+
+  get generation(): number {
+    return this.#generation;
+  }
+
+  editContent(next: string | ((current: string) => string)): ComposerDraftFields {
+    const content = typeof next === "function" ? next(this.#fields.content) : next;
+    this.#generation += 1;
+    this.#fields = { ...this.#fields, content };
+    return this.#fields;
+  }
+
+  changeCallMode(nextMode: ComposerCallMode): ComposerDraftFields {
+    if (nextMode === this.#fields.callMode) {
+      return this.#fields;
+    }
+    this.#fields = { ...this.#fields, callMode: nextMode };
+    return this.#fields;
+  }
+
+  editCommitState(
+    updater: (current: Pick<ComposerDraftFields, "isCommitEditorOpen" | "commitDrafts">) => Pick<ComposerDraftFields, "isCommitEditorOpen" | "commitDrafts">,
+  ): ComposerDraftFields {
+    this.#generation += 1;
+    const nextCommit = updater({
+      isCommitEditorOpen: this.#fields.isCommitEditorOpen,
+      commitDrafts: this.#fields.commitDrafts,
+    });
+    this.#fields = { ...this.#fields, ...nextCommit };
+    return this.#fields;
+  }
+
+  switchTopic(nextTopicId: string): ComposerDraftFields | null {
+    if (nextTopicId === this.#activeTopicId) {
+      return null;
+    }
+    this.#drafts.set(this.#activeTopicId, {
+      ...this.#fields,
+      generation: this.#generation,
+    });
+    this.#activeTopicId = nextTopicId;
+    const restored = this.#drafts.get(nextTopicId);
+    this.#generation = restored?.generation ?? 0;
+    this.#fields = restored
+      ? {
+          content: restored.content,
+          callMode: restored.callMode,
+          isCommitEditorOpen: restored.isCommitEditorOpen,
+          commitDrafts: restored.commitDrafts,
+        }
+      : { ...EMPTY_DRAFT_FIELDS };
+    return this.#fields;
+  }
+
+  beginSubmit(): { submittedTopicId: string; submittedGeneration: number } {
+    return {
+      submittedTopicId: this.#activeTopicId,
+      submittedGeneration: this.#generation,
+    };
+  }
+
+  settlePublished(token: { submittedTopicId: string; submittedGeneration: number }): ComposerDraftFields | null {
+    if (token.submittedTopicId === this.#activeTopicId) {
+      if (this.#generation !== token.submittedGeneration) {
+        return null;
+      }
+      this.#drafts.delete(token.submittedTopicId);
+      this.#fields = {
+        ...this.#fields,
+        content: "",
+        isCommitEditorOpen: false,
+        commitDrafts: [],
+      };
+      return this.#fields;
+    }
+    const saved = this.#drafts.get(token.submittedTopicId);
+    if (saved && saved.generation === token.submittedGeneration) {
+      if (saved.callMode === "mention") {
+        this.#drafts.delete(token.submittedTopicId);
+      } else {
+        this.#drafts.set(token.submittedTopicId, {
+          content: "",
+          callMode: saved.callMode,
+          isCommitEditorOpen: false,
+          commitDrafts: [],
+          generation: saved.generation,
+        });
+      }
+    }
+    return null;
+  }
+
+  peekCachedDraft(topicId: string): TopicComposerDraft | undefined {
+    return this.#drafts.get(topicId);
+  }
+}
+
+type MentionMenuEntry =
+  | { kind: "all"; adapters: OrchestrationAdapter[] }
+  | { kind: "adapter"; adapter: OrchestrationAdapter };
+
 export function Composer({
   currentProjectName,
   isPublishing,
@@ -96,17 +231,32 @@ export function Composer({
   onOpenPipelineCreate,
 }: ComposerProps) {
   const { t } = useI18n();
-  const [content, setContent] = useState("");
+  const draftSessionRef = useRef<ComposerDraftSession | null>(null);
+  draftSessionRef.current ??= new ComposerDraftSession(topicId);
+  const draftSession = draftSessionRef.current;
+  const [draft, setDraft] = useState<ComposerDraftFields>(() => draftSession.fields);
+  const { content, callMode, isCommitEditorOpen, commitDrafts } = draft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const appliedQuoteNonceRef = useRef<number | null>(null);
   const [isMentionMenuOpen, setIsMentionMenuOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionStart, setMentionStart] = useState<number | null>(null);
   const [activeMentionIndex, setActiveMentionIndex] = useState(0);
-  const [isCommitEditorOpen, setIsCommitEditorOpen] = useState(false);
-  const [commitDrafts, setCommitDrafts] = useState<CommitAssociationDraft[]>([]);
+
+  useEffect(() => {
+    const restored = draftSession.switchTopic(topicId);
+    if (!restored) {
+      return;
+    }
+    setDraft(restored);
+    setIsMentionMenuOpen(false);
+  }, [topicId, draftSession]);
 
   const mentionAdapters: OrchestrationAdapter[] = orchestration?.capabilities?.adapters ?? [];
+  const availableAdapters = useMemo(
+    () => mentionAdapters.filter((adapter) => adapter.available),
+    [mentionAdapters],
+  );
   const isOrchestrationOffline = orchestration?.sync.status === "offline";
   const runsForTopic = orchestration?.activeTopicId === topicId ? orchestration.runs : [];
   const mentionRunBlockedReason = getCreateRunBlockedReason(runsForTopic, orchestrationBusyAction);
@@ -132,7 +282,7 @@ export function Composer({
     }
     appliedQuoteNonceRef.current = quoteSeed.nonce;
     setIsMentionMenuOpen(false);
-    setContent((current) => `${quoteSeed.text}${current}`);
+    setDraft(draftSession.editContent((current) => `${quoteSeed.text}${current}`));
     const frameId = requestAnimationFrame(() => {
       const textarea = textareaRef.current;
       if (!textarea) {
@@ -145,26 +295,56 @@ export function Composer({
     return () => cancelAnimationFrame(frameId);
   }, [quoteSeed]);
 
-  const mentionCandidates = useMemo(() => {
-    if (!isMentionMenuOpen) {
+  const mentionMenuEntries = useMemo<MentionMenuEntry[]>(() => {
+    if (!isMentionMenuOpen || callMode === "none") {
       return [];
     }
     const query = mentionQuery.toLocaleLowerCase();
-    if (!query) {
-      return mentionAdapters;
-    }
-    return mentionAdapters.filter(
-      (adapter) =>
-        getMentionToken(adapter).toLocaleLowerCase().includes(query)
-        || adapter.label.toLocaleLowerCase().includes(query),
-    );
-  }, [isMentionMenuOpen, mentionQuery, mentionAdapters]);
+    const filteredAdapters = !query
+      ? mentionAdapters
+      : mentionAdapters.filter(
+          (adapter) =>
+            getMentionToken(adapter).toLocaleLowerCase().includes(query)
+            || adapter.label.toLocaleLowerCase().includes(query),
+        );
+    const includeAllEntry =
+      availableAdapters.length > 1
+      && (!query || "all".includes(query) || "bots".includes(query) || "全体".includes(query));
+    return [
+      ...(includeAllEntry ? [{ kind: "all" as const, adapters: availableAdapters }] : []),
+      ...filteredAdapters.map((adapter) => ({ kind: "adapter" as const, adapter })),
+    ];
+  }, [isMentionMenuOpen, callMode, mentionQuery, mentionAdapters, availableAdapters]);
 
   const explicitMention = useMemo(() => parseMentions(content, mentionAdapters), [content, mentionAdapters]);
+  const hasAttempt = useMemo(() => hasMentionAttempt(content), [content]);
   const members = orchestration?.activeTopicId === topicId ? orchestration.discussionGroup?.filter(row => row.member) : [];
-  const mention = explicitMention ?? (allowAgentCalls && content.trim() && members?.length && !hasMentionAttempt(content)
-    ? { adapterIds: members.map(row => row.agentId), instruction: content.trim() } : null);
-  const missingMember = mention?.adapterIds.some(id => !mentionAdapters.some(adapter => adapter.id === id));
+
+  const mention = useMemo(() => {
+    if (callMode === "none") {
+      return null;
+    }
+    if (callMode === "all") {
+      const trimmed = explicitMention?.instruction ?? content.trim();
+      if (!trimmed) {
+        return null;
+      }
+      return {
+        adapterIds: availableAdapters.map((adapter) => adapter.id),
+        instruction: trimmed,
+      };
+    }
+    if (explicitMention) {
+      return explicitMention;
+    }
+    if (allowAgentCalls && content.trim() && members?.length && !hasAttempt) {
+      return { adapterIds: members.map((row) => row.agentId), instruction: content.trim() };
+    }
+    return null;
+  }, [callMode, explicitMention, content, availableAdapters, allowAgentCalls, members, hasAttempt]);
+
+  const missingMember = callMode === "mention"
+    && Boolean(mention?.adapterIds.some((id) => !mentionAdapters.some((adapter) => adapter.id === id)));
   const mentionTargets = mention
     ? mention.adapterIds.flatMap((id) => mentionAdapters.filter((adapter) => adapter.id === id))
     : [];
@@ -176,9 +356,7 @@ export function Composer({
     | { kind: "blocked"; reason: string };
 
   let mentionStatus: MentionStatus = { kind: "none" };
-  if (missingMember) {
-    mentionStatus = { kind: "blocked", reason: t("群成员不可用，请调整成员或点名可用的 Agent。") };
-  } else if (mention && mentionTargets.length > 0) {
+  if (callMode === "all" && content.trim().length > 0) {
     if (!allowAgentCalls) {
       mentionStatus = {
         kind: "blocked",
@@ -187,24 +365,58 @@ export function Composer({
             ?? "议题已经决策，不能再通过 @ 召唤 Agent。",
         ),
       };
-    } else if (unavailableTarget) {
+    } else if (isOrchestrationOffline) {
+      mentionStatus = { kind: "blocked", reason: t("自动编排当前离线，暂时无法通过 @ 召唤 Agent。") };
+    } else if (availableAdapters.length === 0) {
       mentionStatus = {
         kind: "blocked",
-        reason: unavailableTarget.limitation ?? t("{agent} 当前不能被 Web 主动调用。", {
-          agent: unavailableTarget.label,
-        }),
+        reason: t("当前没有可直接调用的可用 Bot，请先检查 CLI 登录或模型路由配置。"),
       };
     } else if (mentionRunBlockedReason) {
       mentionStatus = { kind: "blocked", reason: t(mentionRunBlockedReason) };
-    } else {
+    } else if (mention) {
       mentionStatus = {
         kind: "ready",
-        adapters: mentionTargets,
-        agents: mentionTargets.map((adapter) => adapter.label).join(t("、")),
+        adapters: availableAdapters,
+        agents: availableAdapters.map((adapter) => adapter.label).join(t("、")),
       };
     }
-  } else if (isOrchestrationOffline && hasMentionAttempt(content)) {
-    mentionStatus = { kind: "blocked", reason: t("自动编排当前离线，暂时无法通过 @ 召唤 Agent。") };
+  } else if (callMode === "mention") {
+    if (missingMember) {
+      mentionStatus = { kind: "blocked", reason: t("群成员不可用，请调整成员或点名可用的 Agent。") };
+    } else if (mention && mentionTargets.length > 0) {
+      if (!allowAgentCalls) {
+        mentionStatus = {
+          kind: "blocked",
+          reason: t(
+            getTopicAgentCallBlockedReason(false)
+              ?? "议题已经决策，不能再通过 @ 召唤 Agent。",
+          ),
+        };
+      } else if (unavailableTarget) {
+        mentionStatus = {
+          kind: "blocked",
+          reason: unavailableTarget.limitation ?? t("{agent} 当前不能被 Web 主动调用。", {
+            agent: unavailableTarget.label,
+          }),
+        };
+      } else if (mentionRunBlockedReason) {
+        mentionStatus = { kind: "blocked", reason: t(mentionRunBlockedReason) };
+      } else {
+        mentionStatus = {
+          kind: "ready",
+          adapters: mentionTargets,
+          agents: mentionTargets.map((adapter) => adapter.label).join(t("、")),
+        };
+      }
+    } else if (isOrchestrationOffline && hasAttempt) {
+      mentionStatus = { kind: "blocked", reason: t("自动编排当前离线，暂时无法通过 @ 召唤 Agent。") };
+    } else if (hasAttempt && !explicitMention && content.replace(/@[\w-]+/gu, "").trim().length > 0) {
+      mentionStatus = {
+        kind: "blocked",
+        reason: t("未识别的 @ 召唤对象，请从候选列表选择可用的 Bot，或切换为「仅发帖」。"),
+      };
+    }
   }
 
   const commitTargets = useMemo(
@@ -220,17 +432,20 @@ export function Composer({
     && !commitAssociationError;
 
   function toggleCommitEditor(): void {
-    if (isCommitEditorOpen) {
-      if (validateCommitAssociationDrafts(commitDrafts)) {
-        setCommitDrafts([]);
+    setDraft(draftSession.editCommitState((current) => {
+      if (current.isCommitEditorOpen) {
+        return {
+          isCommitEditorOpen: false,
+          commitDrafts: validateCommitAssociationDrafts(current.commitDrafts) ? [] : current.commitDrafts,
+        };
       }
-      setIsCommitEditorOpen(false);
-      return;
-    }
-    if (commitDrafts.length === 0) {
-      setCommitDrafts([{ repository: ".", commits: "" }]);
-    }
-    setIsCommitEditorOpen(true);
+      return {
+        isCommitEditorOpen: true,
+        commitDrafts: current.commitDrafts.length === 0
+          ? [{ repository: ".", commits: "" }]
+          : current.commitDrafts,
+      };
+    }));
   }
 
   function updateCommitDraft(
@@ -238,19 +453,25 @@ export function Composer({
     field: keyof CommitAssociationDraft,
     value: string,
   ): void {
-    setCommitDrafts((current) => current.map((target, targetIndex) =>
-      targetIndex === index ? { ...target, [field]: value } : target));
+    setDraft(draftSession.editCommitState((current) => ({
+      ...current,
+      commitDrafts: current.commitDrafts.map((target, targetIndex) =>
+        targetIndex === index ? { ...target, [field]: value } : target),
+    })));
   }
 
   function removeCommitDraft(index: number): void {
-    setCommitDrafts((current) => current.filter((_target, targetIndex) => targetIndex !== index));
+    setDraft(draftSession.editCommitState((current) => ({
+      ...current,
+      commitDrafts: current.commitDrafts.filter((_target, targetIndex) => targetIndex !== index),
+    })));
   }
 
   /** 在光标处插入独立一行的片段（图片引用）；用函数式更新，上传期间用户继续输入也不会被覆盖。 */
   function insertAtCursor(snippet: string): void {
     const textarea = textareaRef.current;
     let nextCursor = 0;
-    setContent((current) => {
+    setDraft(draftSession.editContent((current) => {
       const start = Math.min(textarea?.selectionStart ?? current.length, current.length);
       const end = Math.min(Math.max(textarea?.selectionEnd ?? start, start), current.length);
       const before = current.slice(0, start);
@@ -260,7 +481,7 @@ export function Composer({
       const inserted = `${prefix}${snippet}${suffix}`;
       nextCursor = before.length + inserted.length;
       return `${before}${inserted}${after}`;
-    });
+    }));
     requestAnimationFrame(() => {
       textarea?.focus();
       textarea?.setSelectionRange(nextCursor, nextCursor);
@@ -269,17 +490,35 @@ export function Composer({
 
   const images = useComposerImages({ onInsert: insertAtCursor });
 
-  function applyMentionCandidate(candidate: OrchestrationAdapter): void {
-    if (mentionStart === null || !candidate.available) {
+  function changeCallMode(nextMode: ComposerCallMode): void {
+    const nextDraft = draftSession.changeCallMode(nextMode);
+    if (nextDraft === draft) {
       return;
     }
+    setDraft(nextDraft);
+    if (nextMode !== "mention") {
+      setIsMentionMenuOpen(false);
+    }
+  }
+
+  function applyMentionEntry(entry: MentionMenuEntry): void {
+    if (mentionStart === null) {
+      return;
+    }
+    if (entry.kind === "adapter" && !entry.adapter.available) {
+      return;
+    }
+    const token = entry.kind === "all" ? "all" : getMentionToken(entry.adapter);
     const textarea = textareaRef.current;
     const cursor = textarea?.selectionStart ?? content.length;
     const before = content.slice(0, mentionStart);
     const after = content.slice(cursor);
-    const inserted = `@${getMentionToken(candidate)} `;
+    const inserted = `@${token} `;
     const nextContent = `${before}${inserted}${after}`;
-    setContent(nextContent);
+    if (callMode === "none") {
+      draftSession.changeCallMode("mention");
+    }
+    setDraft(draftSession.editContent(nextContent));
     setIsMentionMenuOpen(false);
     const nextCursor = before.length + inserted.length;
     requestAnimationFrame(() => {
@@ -288,9 +527,33 @@ export function Composer({
     });
   }
 
+  function toggleQuickMention(adapter: OrchestrationAdapter): void {
+    if (!adapter.available) {
+      return;
+    }
+    if (callMode !== "mention") {
+      draftSession.changeCallMode("mention");
+    }
+    setIsMentionMenuOpen(false);
+    setDraft(draftSession.editContent((current) => toggleMentionInText(current, adapter, mentionAdapters)));
+    requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) {
+        return;
+      }
+      textarea.focus();
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+    });
+  }
+
   function handleContentChange(event: React.ChangeEvent<HTMLTextAreaElement>): void {
     const value = event.target.value;
-    setContent(value);
+    setDraft(draftSession.editContent(value));
+    if (callMode === "none") {
+      setIsMentionMenuOpen(false);
+      return;
+    }
     const cursor = event.target.selectionStart ?? value.length;
     const active = findActiveMentionQuery(value, cursor);
     if (active) {
@@ -304,24 +567,28 @@ export function Composer({
   }
 
   function handleTextareaKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    if (isMentionMenuOpen && mentionCandidates.length > 0 && !event.metaKey && !event.ctrlKey) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (isMentionMenuOpen && mentionMenuEntries.length > 0 && !event.metaKey && !event.ctrlKey) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        setActiveMentionIndex((current) => (current + 1) % mentionCandidates.length);
+        setActiveMentionIndex((current) => (current + 1) % mentionMenuEntries.length);
         return;
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
         setActiveMentionIndex(
-          (current) => (current - 1 + mentionCandidates.length) % mentionCandidates.length,
+          (current) => (current - 1 + mentionMenuEntries.length) % mentionMenuEntries.length,
         );
         return;
       }
       if (event.key === "Enter" || event.key === "Tab") {
-        const candidate = mentionCandidates[activeMentionIndex];
-        if (candidate?.available) {
+        const entry = mentionMenuEntries[activeMentionIndex];
+        const entryAvailable = entry?.kind === "all" || (entry?.kind === "adapter" && entry.adapter.available);
+        if (entry && entryAvailable) {
           event.preventDefault();
-          applyMentionCandidate(candidate);
+          applyMentionEntry(entry);
         } else if (event.key === "Enter") {
           // 高亮的候选当前不可用：吞掉换行，但不插入，等用户切到可用候选或自行取消
           event.preventDefault();
@@ -345,6 +612,7 @@ export function Composer({
     if (!canPublish) {
       return;
     }
+    const submitToken = draftSession.beginSubmit();
     const trimmed = content.trim();
     const mentionPayload: MentionPublishRequest | undefined =
       mentionStatus.kind === "ready" && mention
@@ -359,10 +627,11 @@ export function Composer({
       mentionPayload,
     );
     if (published) {
-      setContent("");
-      setIsMentionMenuOpen(false);
-      setCommitDrafts([]);
-      setIsCommitEditorOpen(false);
+      const settledDraft = draftSession.settlePublished(submitToken);
+      if (settledDraft) {
+        setDraft(settledDraft);
+        setIsMentionMenuOpen(false);
+      }
     }
   }
 
@@ -405,6 +674,67 @@ export function Composer({
         </span>
       </div>
 
+      {allowAgentCalls && mentionAdapters.length > 0 ? (
+        <div className="composer-call-bar">
+          <div className="segment-control composer-call-modes" role="group" aria-label={t("召唤模式")}>
+            <button
+              className={`segment-option ${callMode === "mention" ? "active" : ""}`}
+              type="button"
+              aria-pressed={callMode === "mention"}
+              onClick={() => changeCallMode("mention")}
+            >
+              <AtSign size={12} aria-hidden="true" />
+              {t("@ 点名")}
+            </button>
+            <button
+              className={`segment-option ${callMode === "all" ? "active" : ""}`}
+              type="button"
+              aria-pressed={callMode === "all"}
+              onClick={() => changeCallMode("all")}
+            >
+              <Users size={12} aria-hidden="true" />
+              {t("全部 Bots")}
+              {availableAdapters.length > 0 ? (
+                <span className="composer-mode-badge">{availableAdapters.length}</span>
+              ) : null}
+            </button>
+            <button
+              className={`segment-option ${callMode === "none" ? "active" : ""}`}
+              type="button"
+              aria-pressed={callMode === "none"}
+              onClick={() => changeCallMode("none")}
+            >
+              <MessageSquareText size={12} aria-hidden="true" />
+              {t("仅发帖")}
+            </button>
+          </div>
+          {callMode === "mention" ? (
+            <div className="composer-bot-chips" role="group" aria-label={t("快捷点名")}>
+              {mentionAdapters.map((adapter) => {
+                const token = getMentionToken(adapter);
+                const selected = Boolean(explicitMention?.adapterIds.includes(adapter.id));
+                return (
+                  <button
+                    key={adapter.id}
+                    type="button"
+                    disabled={!adapter.available}
+                    aria-pressed={selected}
+                    title={adapter.available
+                      ? `@${token} · ${adapter.label}`
+                      : adapter.limitation ?? t("{agent} 当前不能被 Web 主动调用。", { agent: adapter.label })}
+                    className={`composer-bot-chip ${selected ? "is-selected" : ""} ${adapter.available ? "" : "is-disabled"}`}
+                    onClick={() => toggleQuickMention(adapter)}
+                  >
+                    <span>@{token}</span>
+                    <small>{adapter.label}</small>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <label className="composer-editor">
         <span className="sr-only">{t("公开回复内容")}</span>
         <textarea
@@ -413,40 +743,73 @@ export function Composer({
           onChange={handleContentChange}
           onKeyDown={handleTextareaKeyDown}
           onPaste={images.handlePaste}
-          placeholder={t("写下公开结论、证据或回应…输入 @ 可召唤 Agent 直接回应")}
+          placeholder={
+            callMode === "all"
+              ? t("写下公开结论、证据或回应…所有可用 Bot 将依次回答")
+              : callMode === "none"
+                ? t("写下公开结论、证据或补充说明…仅发布消息，不触发 Bot")
+                : t("写下公开结论、证据或回应…输入 @ 可召唤 Agent 直接回应")
+          }
           rows={2}
         />
         {isMentionMenuOpen ? (
           <div className="mention-menu" role="listbox" aria-label={t("召唤 Agent")}>
-            {mentionCandidates.length > 0 ? (
-              mentionCandidates.map((candidate, index) => (
-                <button
-                  className={`mention-option ${index === activeMentionIndex ? "active" : ""} ${
-                    candidate.available ? "" : "is-disabled"
-                  }`}
-                  type="button"
-                  key={candidate.id}
-                  role="option"
-                  aria-selected={index === activeMentionIndex}
-                  aria-disabled={!candidate.available}
-                  disabled={!candidate.available}
-                  onMouseEnter={() => setActiveMentionIndex(index)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applyMentionCandidate(candidate);
-                  }}
-                >
-                  <span className={`agent-avatar agent-${candidate.actorId} agent-avatar-small`}>
-                    <AgentPortrait identity={candidate.actorId} size={21}>{candidate.label.slice(0, 2).toUpperCase()}</AgentPortrait>
-                  </span>
-                  <span className="mention-option-body">
-                    <strong>{candidate.label}</strong>
-                    <small>{candidate.available
-                      ? t("可主动调用")
-                      : candidate.limitation ?? t("当前不可主动调用")}</small>
-                  </span>
-                </button>
-              ))
+            {mentionMenuEntries.length > 0 ? (
+              mentionMenuEntries.map((entry, index) => {
+                if (entry.kind === "all") {
+                  return (
+                    <button
+                      className={`mention-option ${index === activeMentionIndex ? "active" : ""}`}
+                      type="button"
+                      key="__all_bots__"
+                      role="option"
+                      aria-selected={index === activeMentionIndex}
+                      onMouseEnter={() => setActiveMentionIndex(index)}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        applyMentionEntry(entry);
+                      }}
+                    >
+                      <span className="agent-avatar agent-council agent-avatar-small">
+                        <Users size={13} aria-hidden="true" />
+                      </span>
+                      <span className="mention-option-body">
+                        <strong>@all · {t("全部可用 Bot")}</strong>
+                        <small>{entry.adapters.map((item) => item.label).join(t("、"))}</small>
+                      </span>
+                    </button>
+                  );
+                }
+                const candidate = entry.adapter;
+                return (
+                  <button
+                    className={`mention-option ${index === activeMentionIndex ? "active" : ""} ${
+                      candidate.available ? "" : "is-disabled"
+                    }`}
+                    type="button"
+                    key={candidate.id}
+                    role="option"
+                    aria-selected={index === activeMentionIndex}
+                    aria-disabled={!candidate.available}
+                    disabled={!candidate.available}
+                    onMouseEnter={() => setActiveMentionIndex(index)}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      applyMentionEntry(entry);
+                    }}
+                  >
+                    <span className={`agent-avatar agent-${candidate.actorId} agent-avatar-small`}>
+                      <AgentPortrait identity={candidate.actorId} size={21}>{candidate.label.slice(0, 2).toUpperCase()}</AgentPortrait>
+                    </span>
+                    <span className="mention-option-body">
+                      <strong>{candidate.label} <em className="mention-option-alias">@{getMentionToken(candidate)}</em></strong>
+                      <small>{candidate.available
+                        ? t("可主动调用")
+                        : candidate.limitation ?? t("当前不可主动调用")}</small>
+                    </span>
+                  </button>
+                );
+              })
             ) : (
               <p className="mention-menu-empty">{t("没有匹配的 Agent")}</p>
             )}
@@ -518,10 +881,15 @@ export function Composer({
                   className="commit-add-button"
                   type="button"
                   disabled={isPublishing || commitDrafts.length >= MAX_COMMIT_ASSOCIATIONS}
-                  onClick={() => setCommitDrafts((current) => [
-                    { repository: ".", commits: "" },
-                    ...current,
-                  ])}
+                  onClick={() => {
+                    setDraft(draftSession.editCommitState((current) => ({
+                      ...current,
+                      commitDrafts: [
+                        { repository: ".", commits: "" },
+                        ...current.commitDrafts,
+                      ],
+                    })));
+                  }}
                 >
                   <Plus size={14} />
                   {t("关联当前项目")}
@@ -533,10 +901,15 @@ export function Composer({
                 disabled={isPublishing
                   || commitDrafts.length >= MAX_COMMIT_ASSOCIATIONS
                   || commitTargets.length >= MAX_COMMIT_ASSOCIATIONS}
-                onClick={() => setCommitDrafts((current) => [
-                  ...current,
-                  { repository: "", commits: "" },
-                ])}
+                onClick={() => {
+                  setDraft(draftSession.editCommitState((current) => ({
+                    ...current,
+                    commitDrafts: [
+                      ...current.commitDrafts,
+                      { repository: "", commits: "" },
+                    ],
+                  })));
+                }}
               >
                 <FolderGit2 size={14} />
                 {t("关联其他仓库")}

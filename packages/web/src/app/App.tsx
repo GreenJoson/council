@@ -7,7 +7,7 @@
  *         任务/流水线新建对话框在壳层渲染以便从编辑器一键切换并带入草稿；讨论消息派活卡的「按此起流水线」
  *         在壳层调流水线仓储并跳到新流水线；
  *         架构档案时间线点击某条 ADR 时通过 decisionFocus 通知决策记录视图定位；
- *         Composer 的 @claude/@codex 召唤语法糖由 use-topic-actions 的 publish 承接
+ *         ModelRouterDialog 同时接收可用 Agent 供多模态设置选择润色执行者；Composer 的 @claude/@codex 召唤语法糖由 use-topic-actions 的 publish 承接
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
@@ -227,6 +227,7 @@ export default function App() {
       <PreferencesDialog isOpen={isPreferencesOpen} themePreference={themePreference}
         onThemeChange={setThemePreference} onClose={() => setIsPreferencesOpen(false)} />
       <ModelRouterDialog isOpen={isModelRouterOpen} repository={orchestrationRepository}
+        agents={delegationAgents}
         onClose={() => setIsModelRouterOpen(false)} onChanged={orch.reloadCapabilities} />
       {recoverableErrorMessage ? (
         <RecoverableError message={recoverableErrorMessage} onRetry={handleRetryError}

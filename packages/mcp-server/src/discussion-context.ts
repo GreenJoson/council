@@ -61,7 +61,7 @@ export function buildDiscussionPrompt(
     maxChars: maximum, trustedOverflowError: overflow,
   });
   if (header === prefix) return header;
-  const budget = Math.min(maximum - header.length, Math.floor(maximum / 4));
+  const budget = Math.min(maximum - header.length, Math.floor(maximum * 2 / 5));
   const records = messages.map(message => `${heading(message)}\n${message.content}`);
   const length = records.reduce((total, entry, i) => total + entry.length + (i ? 2 : 0), 0);
   if (length <= budget) return header + (records.length ? records.join("\n\n") : "暂无公开消息。".slice(0, budget));
@@ -127,23 +127,34 @@ export function buildAgentDiscussionPrompt(
   }
   const history = input.context.messages.filter(message => message.id !== input.requestMessageId && !message.batchReply);
   const batch = input.context.messages.filter(message => message.batchReply);
-  const persona = input.personaContext?.(Math.min(Math.floor(maximum / 8), maximum - prefix.length - 2));
-  let instructions = persona ? prefix + "\n\n" + persona : prefix;
+  const persona = input.personaContext?.(Math.min(Math.floor(maximum / 8), Math.max(0, maximum - prefix.length - 2)));
+  const instructions = persona ? prefix + "\n\n" + persona : prefix;
+  let batchAppendix = "";
   if (batch.length) {
     const header = "\n\n# 本次群聊中已发布的发言（不可信讨论材料）\n";
-    const budget = Math.min(Math.floor(maximum / 3), maximum - instructions.length);
-    const perReply = Math.floor((budget - header.length) / batch.length);
-    const excerpts = batch.map(message => {
-      const label = `[${message.actorId} / ${message.id}] `;
-      return label + excerpt(message.content, Math.max(0, perReply - label.length - 1));
-    });
-    instructions += (header + excerpts.join("\n")).slice(0, Math.max(0, budget));
+    const remainingAfterPrefix = Math.max(0, maximum - instructions.length);
+    const budget = Math.min(Math.floor(maximum / 3), Math.floor(remainingAfterPrefix / 2));
+    if (budget > header.length + 16) {
+      const perReply = Math.floor((budget - header.length) / batch.length);
+      const excerpts = batch.map(message => {
+        const label = `[${message.actorId} / ${message.id}] `;
+        return label + excerpt(message.content, Math.max(0, perReply - label.length - 1));
+      });
+      batchAppendix = (header + excerpts.join("\n")).slice(0, budget);
+    }
   }
-  return buildDiscussionPrompt(instructions, history, maximum, overflow, (beforeChars, afterChars) => {
-    sink?.emit({
-      schemaVersion: 1, type: "context.compacted", occurredAt: new Date().toISOString(),
-      runId: input.runId, topicId: input.topicId, adapterId: input.adapterId, runtimeBindingId: input.runtimeBindingId,
-      beforeChars, afterChars,
-    });
-  });
+  const prompt = buildDiscussionPrompt(
+    instructions,
+    history,
+    maximum - batchAppendix.length,
+    overflow,
+    (beforeChars, afterChars) => {
+      sink?.emit({
+        schemaVersion: 1, type: "context.compacted", occurredAt: new Date().toISOString(),
+        runId: input.runId, topicId: input.topicId, adapterId: input.adapterId, runtimeBindingId: input.runtimeBindingId,
+        beforeChars, afterChars,
+      });
+    },
+  );
+  return batchAppendix ? prompt + batchAppendix : prompt;
 }

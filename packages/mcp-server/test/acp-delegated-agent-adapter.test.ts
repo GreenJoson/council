@@ -93,7 +93,7 @@ class FakeRuntime {
   }
 }
 
-function router(): ModelRouterService {
+function router(overrides: { model?: string } = {}): ModelRouterService {
   return {
     getAgent: (agentId: string) => agentId === "kimi-agent"
       ? {
@@ -102,7 +102,7 @@ function router(): ModelRouterService {
           providerId: "provider-kimi-code",
           slug: "kimi-agent",
           displayName: "Kimi Agent",
-          model: "k3",
+          model: overrides.model ?? "k3",
           mentionAlias: "kimi",
           enabled: true,
           configRevision: 1,
@@ -210,6 +210,21 @@ test("通用 ACP 适配器复用 session 并按注册能力投影 Runtime 事件
   assert.deepEqual(call.grantedCapabilities, DEFINITION.declaredCapabilities);
   assert.equal(call.sessionId, "session_existing");
   assert.equal(call.model, "k3");
+
+  const defaultModelRuntime = new FakeRuntime();
+  const defaultModelAdapter = new AcpDelegatedAgentAdapter(
+    "kimi-agent",
+    defaultModelRuntime as unknown as AcpDelegatedRuntime,
+    DEFINITION,
+    DEFINITION.declaredCapabilities,
+    router({ model: "" }),
+    4_000,
+  );
+  const defaultResult = await defaultModelAdapter.invoke(invocation(path.resolve(".")), {
+    signal: new AbortController().signal,
+  });
+  assert.match(defaultResult.content, /`default`/u);
+  assert.equal(defaultModelRuntime.calls[0]?.model, "");
   assert.deepEqual(call.gitCommitTargets, [
     { repository: "../client", commit: "a1b2c3d" },
     { repository: "../legacy-client", commit: "d4e5f6a" },

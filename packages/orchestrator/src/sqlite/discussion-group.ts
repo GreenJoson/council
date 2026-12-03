@@ -43,14 +43,14 @@ export function compactDiscussion(db: DatabaseSync, topic: string, agent: string
   if (!state) return;
   const beforeChars = pendingChars(db, topic, state.cursor_at, state.cursor_id);
   if (!beforeChars || (!force && beforeChars < state.threshold_chars)) return state;
-  const changed = db.prepare(`WITH recent AS (
-      SELECT id,created_at,author_actor_id,kind,substr(content,1,180) AS head,
-        CASE WHEN length(content)>320 THEN ' … '||substr(content,-120) WHEN length(content)>180 THEN substr(content,181) ELSE '' END AS tail
+    const changed = db.prepare(`WITH recent AS (
+      SELECT id,created_at,author_actor_id,kind,replace(substr(content,1,180),'` + "```" + `','''''''') AS head,
+        CASE WHEN length(content)>320 THEN ' … '||replace(substr(content,-120),'` + "```" + `','''''''') WHEN length(content)>180 THEN replace(substr(content,181),'` + "```" + `','''''''') ELSE '' END AS tail
       FROM messages WHERE topic_id=? AND (created_at,id)>(?,?) ORDER BY created_at DESC,id DESC LIMIT 128
     ), ranked AS (SELECT *,row_number() OVER(PARTITION BY author_actor_id ORDER BY created_at DESC,id DESC) AS n FROM recent),
     latest AS (SELECT id,created_at,author_actor_id,kind,head,tail FROM ranked ORDER BY n,created_at DESC,id DESC LIMIT 9),
-    decisions AS (SELECT id,created_at,author_actor_id,kind,substr(content,1,180) AS head,
-      CASE WHEN length(content)>180 THEN ' … '||substr(content,-120) ELSE '' END AS tail
+    decisions AS (SELECT id,created_at,author_actor_id,kind,replace(substr(content,1,180),'` + "```" + `','''''''') AS head,
+      CASE WHEN length(content)>180 THEN ' … '||replace(substr(content,-120),'` + "```" + `','''''''') ELSE '' END AS tail
       FROM messages WHERE topic_id=? AND kind IN ('brief','synthesis') ORDER BY created_at DESC,id DESC LIMIT 3),
     picks AS (SELECT * FROM decisions UNION SELECT * FROM latest)
     UPDATE discussion_group_members SET

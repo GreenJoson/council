@@ -1,15 +1,15 @@
 /**
- * @input  依赖：界面语言、打开状态、PipelineRepository.createPipeline、AssetRepository（列参考图候选）、可用 Agent 列表；
+ * @input  依赖：界面语言、打开状态、PipelineRepository.createPipeline、AssetRepository（列参考图候选）、MediaRepository.enhancePrompt、可用 Agent 列表；
  *         pipeline-labels、features/assets 的 AssetThumbnail
  * @output 导出：PipelineCreateDialog —— 原生 <dialog> 新建流水线：模板单选、目标（必填）、多行约束（每行一条）、
- *         资产库参考图多选（最多 8 张）、各阶段 Agent 选择（默认留空 = 服务端默认）
+ *         目标 AI 润色、资产库参考图多选（最多 8 张）、各阶段 Agent 选择（默认留空 = 服务端默认）
  * @pos    流水线列表的新建入口，也由 App 壳从讨论编辑器「起流水线」打开并以 initialGoal 带入草稿；
  *         创建成功把详情交给调用方（负责导航到 #/pipelines/<id>），失败留在表单内显示
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { Plus, X } from "lucide-react";
+import { LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AssetRepository } from "../../data/assets/asset-repository";
 import { getErrorMessage } from "../../data/error-message";
@@ -20,6 +20,9 @@ import type { OrchestrationAdapter } from "../../types/orchestration";
 import { PIPELINE_TEMPLATES, type PipelineAgents, type PipelineDetail, type PipelineTemplate } from "../../types/pipelines";
 import { AssetThumbnail } from "../assets/AssetThumbnail";
 import { TEMPLATE_HINTS, TEMPLATE_LABELS } from "./pipeline-labels";
+import { createMediaRepository } from "../../data/media/create-media-repository";
+import type { MediaRepository } from "../../data/media/media-repository";
+import type { EnhancedMediaPrompt } from "../../types/media-studio";
 
 /** 契约：referenceAssetIds 最多 8 个。 */
 const MAX_REFERENCES = 8;
@@ -29,6 +32,7 @@ export interface PipelineCreateDialogProps {
   repository: PipelineRepository;
   assetRepository: AssetRepository;
   agents: OrchestrationAdapter[];
+  mediaRepository?: MediaRepository;
   /** 打开瞬间预填的目标（讨论编辑器草稿）；只在从关到开时应用 */
   initialGoal?: string;
   onClose: () => void;
@@ -54,7 +58,7 @@ function splitLines(text: string): string[] {
   return text.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
-export function PipelineCreateDialog({ isOpen, repository, assetRepository, agents, initialGoal, onClose, onCreated }: PipelineCreateDialogProps) {
+export function PipelineCreateDialog({ isOpen, repository, assetRepository, agents, mediaRepository: suppliedMediaRepository, initialGoal, onClose, onCreated }: PipelineCreateDialogProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [template, setTemplate] = useState<PipelineTemplate>("app-mockup");
@@ -66,6 +70,10 @@ export function PipelineCreateDialog({ isOpen, repository, assetRepository, agen
   const [prototypeAgent, setPrototypeAgent] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mediaRepository = useMemo(() => suppliedMediaRepository ?? createMediaRepository(), [suppliedMediaRepository]);
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhanced, setEnhanced] = useState<EnhancedMediaPrompt | null>(null);
+  const [enhanceError, setEnhanceError] = useState<string | null>(null);
   const candidates = useReferenceCandidates(assetRepository, isOpen);
   const available = useMemo(() => agents.filter((agent) => agent.available), [agents]);
   const imageAgents = useMemo(() => available.filter((agent) => agent.runtimeCapabilities.includes("image_generate")), [available]);
@@ -84,6 +92,19 @@ export function PipelineCreateDialog({ isOpen, repository, assetRepository, agen
   }, [isOpen]);
 
   const canCreate = goal.trim().length > 0 && !isCreating;
+
+  async function enhanceGoal(): Promise<void> {
+    if (!goal.trim() || enhancing) return;
+    setEnhancing(true);
+    setEnhanceError(null);
+    try {
+      setEnhanced(await mediaRepository.enhancePrompt({ modality: "image", rawPrompt: goal.trim() }));
+    } catch (reason: unknown) {
+      setEnhanceError(getErrorMessage(reason));
+    } finally {
+      setEnhancing(false);
+    }
+  }
 
   function toggleReference(assetId: string, checked: boolean) {
     setReferences((current) => checked
@@ -171,9 +192,16 @@ export function PipelineCreateDialog({ isOpen, repository, assetRepository, agen
             </label>
           ))}
         </fieldset>
-        <label>
-          <span>{t("目标")}</span>
+        <div className="pipeline-goal-field">
+          <div className="pipeline-goal-label">
+            <label htmlFor="pipeline-create-goal">{t("目标")}</label>
+            <button type="button" disabled={!goal.trim() || enhancing} onClick={() => void enhanceGoal()}>
+              {enhancing ? <LoaderCircle className="spinner" size={13} /> : <Sparkles size={13} />}
+              {t("AI 润色提示词")}
+            </button>
+          </div>
           <textarea
+            id="pipeline-create-goal"
             autoFocus
             rows={3}
             maxLength={2000}
@@ -181,7 +209,16 @@ export function PipelineCreateDialog({ isOpen, repository, assetRepository, agen
             onChange={(event) => setGoal(event.target.value)}
             placeholder={t("例如：会员中心首页改版，突出权益与续费入口")}
           />
-        </label>
+        </div>
+        {enhanceError ? <p className="task-notice is-danger" role="alert">{t(enhanceError)}</p> : null}
+        {enhanced ? (
+          <div className="pipeline-enhanced-goal" role="status">
+            <p>{enhanced.polishedPrompt}</p>
+            <button type="button" onClick={() => { setGoal(enhanced.polishedPrompt); setEnhanced(null); }}>
+              {t("写回目标")}
+            </button>
+          </div>
+        ) : null}
         <label>
           <span>{t("约束")} <small>{t("可选，每行一条")}</small></span>
           <textarea

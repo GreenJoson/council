@@ -78,7 +78,7 @@ def measure(args):
     if min(levels) < 1 or args.messages < 4 or not 80 <= args.width <= 30000 or args.repeat < 1:
         raise ValueError("无效的并发数、消息数、轮数或单条长度")
     results = []
-    report = dict(message_count=args.messages, message_chars=args.width, history_budget_chars=args.budget // 4,
+    report = dict(message_count=args.messages, message_chars=args.width, history_budget_chars=args.budget * 2 // 5,
                   transport="HTTP + SQLite + Claude CLI 协议替身", fixture_wait_ms=500, rounds=results)
     with tempfile.TemporaryDirectory(prefix="council-context-stress-") as temporary:
         folder = Path(temporary).resolve()
@@ -193,7 +193,7 @@ def measure(args):
                 except subprocess.TimeoutExpired: os.killpg(service.pid, signal.SIGKILL);service.wait()
             log.close()
     return all(r["succeeded"] == r["concurrency"] and r["rules"] == r["recent"] == r["concurrency"]
-               and r["after_max"] <= args.budget // 4 for r in results)
+               and r["after_max"] <= args.budget * 2 // 5 for r in results)
 
 
 if __name__ == "__main__":

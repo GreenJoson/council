@@ -1022,8 +1022,17 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
         const selectionGeneration = this.#selectionGeneration;
         const orchestrationChanged = status.orchestration !== this.#appliedOrchestrationRevision;
         // 活动计数里的「待处理」也随内容版本（拟议决策）变化，所以每次总版本变了都重读，不只盯编排版本
-        const [runs, activity, discussionGroup] = await Promise.all([
+        const [runs, cycle, runtimeBindings, cycleMetrics, activity, discussionGroup] = await Promise.all([
           orchestrationChanged && topicId ? this.#loadAllRuns(topicId) : Promise.resolve(undefined),
+          orchestrationChanged && topicId
+            ? this.#loadCycle(topicId).catch(() => this.#snapshot.cycle ?? null)
+            : Promise.resolve(undefined),
+          orchestrationChanged && topicId
+            ? this.#loadRuntimeBindings(topicId).catch(() => this.#snapshot.runtimeBindings ?? [])
+            : Promise.resolve(undefined),
+          orchestrationChanged && topicId
+            ? this.#loadCycleMetrics().catch(() => this.#snapshot.cycleMetrics)
+            : Promise.resolve(undefined),
           topicId ? this.#loadActivity(topicId) : Promise.resolve(undefined),
           topicId ? this.#discussionGroup(topicId) : Promise.resolve(undefined),
         ]);
@@ -1042,7 +1051,11 @@ export class HttpOrchestrationRepository implements OrchestrationRepository {
           }
           this.#snapshot = {
             ...this.#snapshot,
-            discussionGroup, runs: runs ?? [],
+            discussionGroup,
+            runs: runs ?? [],
+            ...(cycle !== undefined ? { cycle } : {}),
+            ...(runtimeBindings !== undefined ? { runtimeBindings } : {}),
+            ...(cycleMetrics !== undefined ? { cycleMetrics } : {}),
             agentOutputs: topicId ? this.#outputsForTopic(topicId) : [],
             activity,
             sync: { status: "connected", label: "自动轮次已实时校准" },

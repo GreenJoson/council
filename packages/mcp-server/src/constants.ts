@@ -45,8 +45,8 @@ export const MAX_TASK_BRIEF_CHARS = 16_000;
 /** 流水线父任务的 council-pipeline 文档（含草稿与确认 brief、复盘记录）序列化上限。 */
 export const MAX_PIPELINE_DOCUMENT_CHARS = 64_000;
 
-/** v19 资产库枚举；与 assets / asset_links 的 CHECK 一致，types.ts、Zod 与 Rust 镜像共用同一组取值。 */
-export const ASSET_KINDS = ["image", "model3d", "document", "archive"] as const;
+/** v19/v27 资产库枚举；与 assets / asset_links 的 CHECK 一致，types.ts、Zod 与 Rust 镜像共用同一组取值。 */
+export const ASSET_KINDS = ["image", "video", "model3d", "document", "archive"] as const;
 export const ASSET_LINK_TARGET_KINDS = ["work_item", "message", "decision"] as const;
 export const ASSET_LINK_ROLES = ["reference", "output", "final", "brief"] as const;
 /** 生成提示词入库前截断，避免把整段 brief 或日志塞进资产行。 */
@@ -61,6 +61,8 @@ export const ASSET_SNIFFABLE_MIMES = [
   "image/webp",
   "image/gif",
   "image/svg+xml",
+  "video/mp4",
+  "video/webm",
   "model/gltf-binary",
   "application/pdf",
 ] as const;

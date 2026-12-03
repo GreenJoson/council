@@ -13,7 +13,7 @@
 // 资产 DTO
 // ============================================================
 
-export const ASSET_KINDS = ["image", "model3d", "document", "archive"] as const;
+export const ASSET_KINDS = ["image", "video", "model3d", "document", "archive"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 export const ASSET_LINK_TARGET_KINDS = ["work_item", "message", "decision"] as const;

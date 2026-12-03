@@ -333,14 +333,31 @@ export class CodexRuntime {
   }
 
   async checkAvailability(): Promise<CodexAvailability> {
+    const probeTimeoutMs = Math.min(10_000, this.config.codexTimeoutMs);
     try {
-      const versionResult = await this.#run(["--version"], "");
+      const versionResult = await this.#run(
+        ["--version"],
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        probeTimeoutMs,
+      );
       if (versionResult.exitCode !== 0) {
         throw new Error("Codex 版本检查失败。");
       }
       // 实测：已登录时 `codex login status` 以 0 退出，并把 "Logged in using ..."
       // 写到 stderr；未登录时以非零码退出。据此判定认证状态，不解析内部细节。
-      const loginResult = await this.#run(["login", "status"], "");
+      const loginResult = await this.#run(
+        ["login", "status"],
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        probeTimeoutMs,
+      );
       const authenticated = loginResult.exitCode === 0;
       const authMethod = /logged in using (.+)/i
         .exec(`${loginResult.stdout}\n${loginResult.stderr}`)?.[1]
@@ -382,7 +399,15 @@ export class CodexRuntime {
       return { available: false, diagnosticCode: "provider_overridden" };
     }
     try {
-      const result = await this.#run(["features", "list"], "");
+      const result = await this.#run(
+        ["features", "list"],
+        "",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        Math.min(10_000, this.config.codexTimeoutMs),
+      );
       if (result.exitCode !== 0) {
         return { available: false, diagnosticCode: "features_failed" };
       }

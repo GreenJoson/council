@@ -119,6 +119,25 @@ test("HTTP 配置只接受完整、有效且 exact 的 origin", () => {
     const cleanupBeyondShutdown = createEnv(directory);
     cleanupBeyondShutdown.COUNCIL_ORCHESTRATION_AGENT_CLEANUP_TIMEOUT_MS = "5001";
     assert.throws(() => loadHttpConfig(cleanupBeyondShutdown), /不能超过编排关闭预算/);
+
+    assert.equal(config.mediaMaxConcurrentJobs, 6);
+    assert.equal(config.mediaMaxConcurrentPerProject, 3);
+
+    const customMediaQuota = createEnv(directory);
+    customMediaQuota.COUNCIL_MEDIA_MAX_CONCURRENT_JOBS = "10";
+    customMediaQuota.COUNCIL_MEDIA_MAX_CONCURRENT_PER_PROJECT = "4";
+    const parsedMedia = loadHttpConfig(customMediaQuota);
+    assert.equal(parsedMedia.mediaMaxConcurrentJobs, 10);
+    assert.equal(parsedMedia.mediaMaxConcurrentPerProject, 4);
+
+    const perProjectExceedsGlobal = createEnv(directory);
+    perProjectExceedsGlobal.COUNCIL_MEDIA_MAX_CONCURRENT_JOBS = "4";
+    perProjectExceedsGlobal.COUNCIL_MEDIA_MAX_CONCURRENT_PER_PROJECT = "5";
+    assert.throws(() => loadHttpConfig(perProjectExceedsGlobal), /不能超过全局多模态并发上限/);
+
+    const zeroMediaQuota = createEnv(directory);
+    zeroMediaQuota.COUNCIL_MEDIA_MAX_CONCURRENT_JOBS = "0";
+    assert.throws(() => loadHttpConfig(zeroMediaQuota), /COUNCIL_MEDIA_MAX_CONCURRENT_JOBS/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

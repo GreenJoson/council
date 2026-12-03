@@ -14,6 +14,7 @@ import test from "node:test";
 import {
   AgentInvocationError,
   SQLiteCouncilStore,
+  StoreConflictError,
   type AgentAdapter,
   type AgentInvocation,
   type AgentInvocationOptions,
@@ -1687,6 +1688,302 @@ test("长调用跨越 RuntimeBinding TTL 且瞬时续租失败时仍能提交", 
     assert.equal(harness.database.getTopicDetail(topic.id, 20).messageTotal, 1);
     const [binding] = await harness.orchestration.listRuntimeBindings(topic.id, true);
     assert.equal(binding?.status, "idle");
+  } finally {
+    release.resolve();
+    await harness.close();
+  }
+});
+
+test("Agent 正在执行当前轮次或刚抢到会话租约时拒绝手动压缩，不中断活动回复也不推进压缩游标", async () => {
+  const started = deferred<void>();
+  const release = deferred<void>();
+  let currentHandler: (input: AgentInvocation, options: AgentInvocationOptions) => Promise<AgentResult> =
+    async (_input, options) => {
+      started.resolve();
+      await Promise.race([
+        release.promise,
+        new Promise<void>((_resolve, reject) => {
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+        }),
+      ]);
+      return { content: "正常完成的回复" };
+    };
+  const agent = new FakeAgent("claude", (input, options) => currentHandler(input, options));
+  const harness = await startHttpHarness({}, [{ adapter: agent, actorAlias: "claude" }]);
+  try {
+    assert(harness.orchestration);
+    const topic = harness.database.createTopic({
+      title: "活动压缩互斥",
+      question: "活动轮次期间点击立即压缩是否会被安全拦截？",
+      constraints: [],
+      createdByAlias: "human",
+    });
+    harness.database.createMessage({
+      topicId: topic.id,
+      actorAlias: "human",
+      kind: "note",
+      content: "第一条上下文消息",
+    });
+    const run = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+    await fetch(`${harness.baseUrl}/api/v1/runs/${run.id}/actions/start`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: "{}",
+    });
+    await started.promise;
+
+    const compactWhileBusy = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(compactWhileBusy.status, 409);
+
+    release.resolve();
+    const settled = await waitForRun(
+      harness.orchestration,
+      run.id,
+      (candidate) => candidate.status === "completed" || candidate.status === "failed",
+      3_000,
+    );
+    assert.equal(settled.status, "completed");
+
+    const compactWhenIdle = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(compactWhenIdle.status, 200);
+    const closedBindings = await harness.orchestration.listRuntimeBindings(topic.id, true);
+    assert.equal(closedBindings[0]?.status, "closed");
+
+    // 竞态验证 1：binding 仍显示 idle，但并发调用者刚获取了未过期 runtime_binding_leases 尚未切态，
+    // 单事务 CAS 必须拒绝关闭（409），且保留该有效租约不被删除。
+    const warmup = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+    await fetch(`${harness.baseUrl}/api/v1/runs/${warmup.id}/actions/start`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: "{}",
+    });
+    await waitForRun(harness.orchestration, warmup.id, (candidate) => candidate.status === "completed", 3_000);
+
+    const idleBindings = await harness.orchestration.listRuntimeBindings(topic.id, false);
+    const idleBinding = idleBindings.find((item) => item.agentId === "claude");
+    assert(idleBinding);
+    assert.equal(idleBinding.status, "idle");
+    const directStore = new SQLiteCouncilStore(harness.config.databasePath, 5_000);
+    try {
+      const heldLease = await directStore.claimRuntimeBindingLease({
+        bindingId: idleBinding.id,
+        ownerId: "concurrent-runner",
+        processInstanceId: "concurrent-process",
+        ttlMs: 30_000,
+      });
+      const compactDuringLeaseClaim = await fetch(
+        `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+        {
+          method: "PUT",
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ compact: true }),
+        },
+      );
+      assert.equal(compactDuringLeaseClaim.status, 409);
+      assert.equal(await directStore.releaseRuntimeBindingLease(heldLease), true, "有效租约不得被压缩请求误删");
+    } finally {
+      directStore.close();
+    }
+
+    // 竞态验证 2：并发启动新 Run 与手动压缩，压缩返回 409 且绝不向活动调用发送 abort。
+    const secondStarted = deferred<void>();
+    const secondRelease = deferred<void>();
+    let secondAborted = false;
+    currentHandler = async (_input, options) => {
+      secondStarted.resolve();
+      options.signal.addEventListener("abort", () => {
+        secondAborted = true;
+      }, { once: true });
+      await secondRelease.promise;
+      return { content: "并发启动后仍完整完成的回复" };
+    };
+    const raceRun = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+    const startPromise = fetch(`${harness.baseUrl}/api/v1/runs/${raceRun.id}/actions/start`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: "{}",
+    });
+    await secondStarted.promise;
+    const raceCompact = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(raceCompact.status, 409);
+    assert.equal(secondAborted, false, "手动压缩冲突时不得向活动调用发送 abort");
+    secondRelease.resolve();
+    await startPromise;
+    const raceSettled = await waitForRun(
+      harness.orchestration,
+      raceRun.id,
+      (candidate) => candidate.status === "completed" || candidate.status === "failed",
+      3_000,
+    );
+    assert.equal(raceSettled.status, "completed");
+
+    // 竞态验证 3a：已创建但尚未 start 的 idle Run 已冻结 runtimeBindingId，压缩必须返回 409，保证该 idle Run 随后正常完成。
+    const prebuiltIdleRun = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+    const compactWhileIdleRunPending = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(compactWhileIdleRunPending.status, 409);
+    currentHandler = async () => ({ content: "预建 idle Run 正常完成", sessionId: "session_before_compact" });
+    await harness.orchestration.start(prebuiltIdleRun.id);
+    const prebuiltSettled = await waitForRun(
+      harness.orchestration,
+      prebuiltIdleRun.id,
+      (candidate) => candidate.status === "completed" || candidate.status === "failed",
+      3_000,
+    );
+    assert.equal(prebuiltSettled.status, "completed");
+
+    // 竞态验证 3b：关闭会话与推进压缩游标处于同一事务；即使适配器 closeBinding 回调期间立即新建并启动下一轮 Run，
+    // 新回合拿到的已是全新 RuntimeBinding（无旧 sessionId）且已读到同事务提交的压缩记忆。
+    harness.database.createMessage({
+      topicId: topic.id,
+      actorAlias: "human",
+      kind: "brief",
+      content: "COMPACT_ATOMIC_MARKER_" + "X".repeat(600),
+    });
+    let invocationDuringCloseSawCompaction = false;
+    let invocationDuringCloseSessionId: string | undefined;
+    currentHandler = async (input) => {
+      invocationDuringCloseSawCompaction = Boolean(input.context.compaction)
+        || input.context.messages.some((m) => Boolean(m.memoryExcerpt));
+      invocationDuringCloseSessionId = input.sessionId;
+      return { content: "压缩事务提交后立即启动的新回复" };
+    };
+    let interleavedRunId: string | undefined;
+    (agent as AgentAdapter).closeBinding = async () => {
+      if (!interleavedRunId) {
+        const created = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+        interleavedRunId = created.id;
+        await harness.orchestration!.start(created.id);
+      }
+    };
+    const atomicCompact = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(atomicCompact.status, 200);
+    assert(interleavedRunId);
+    const postCompactSettled = await waitForRun(
+      harness.orchestration,
+      interleavedRunId,
+      (candidate) => candidate.status === "completed" || candidate.status === "failed",
+      3_000,
+    );
+    assert.equal(postCompactSettled.status, "completed");
+    assert.equal(invocationDuringCloseSessionId, undefined, "已关闭的旧绑定不得再把旧 sessionId 传给新回合");
+    assert.equal(invocationDuringCloseSawCompaction, true, "closeBinding 期间启动的新 Run 必须已读到同事务提交的压缩结果");
+    delete (agent as AgentAdapter).closeBinding;
+
+    // 竞态验证 3c：精确复现“独立 ensureRuntimeBinding 返回后、Run 插入前触发 HTTP compact”窗口。
+    // 1) 旧调用方若持过期 runtimeBindingId 直接写库，createRun 在同一 BEGIN IMMEDIATE 内复验并拒绝，绝不落库坏 idle Run；
+    // 2) HTTP /runs 走单事务 ensureRuntimeBindings + Run 插入，即使刚发生过 compact 也原子重开新绑定、落库有效 idle Run，
+    //    随后再次 compact 立即看到该新 idle Run 返回 409，启动后回复完整落库不丢失。
+    const interleavedStore = new SQLiteCouncilStore(harness.config.databasePath, 5_000);
+    try {
+      const bindingRevision = harness.orchestration.listRuntimeBindings(topic.id, false);
+      const currentOpen = (await bindingRevision).find((item) => item.agentId === "claude");
+      assert(currentOpen);
+      assert.equal(currentOpen.status, "idle");
+      const ensuredBeforeCompact = await interleavedStore.ensureRuntimeBinding({
+        topicId: topic.id,
+        agentId: currentOpen.agentId,
+        actorId: currentOpen.actorId,
+        providerId: currentOpen.providerId,
+        bindingRevision: currentOpen.bindingRevision,
+        agentConfigRevision: currentOpen.agentConfigRevision,
+        providerConfigRevision: currentOpen.providerConfigRevision,
+        transportKind: currentOpen.transportKind,
+        processInstanceId: "interleaved-caller",
+      });
+      assert.equal(ensuredBeforeCompact.id, currentOpen.id);
+
+      const compactInWindow = await fetch(
+        `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+        {
+          method: "PUT",
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ compact: true }),
+        },
+      );
+      assert.equal(compactInWindow.status, 200);
+
+      await assert.rejects(
+        interleavedStore.createRun({
+          topicId: topic.id,
+          plan: [{
+            adapterId: "claude",
+            actorId: "claude",
+            bindingRevision: ensuredBeforeCompact.bindingRevision,
+            runtimeBindingId: ensuredBeforeCompact.id,
+            messageKind: "proposal",
+            instruction: "过期绑定不得落库",
+          }],
+          policy: {
+            maxRounds: 1,
+            allowedAgents: ["claude"],
+            agentIdleTimeoutMs: 1_000,
+            agentTimeoutMs: 2_000,
+            agentCleanupTimeoutMs: 100,
+            maxAttemptsPerRound: 1,
+            maxManualRecoveries: 1,
+            confirmation: { beforeRounds: [], beforeCompletion: false },
+          },
+        }),
+        StoreConflictError,
+      );
+    } finally {
+      interleavedStore.close();
+    }
+
+    const atomicHttpRun = await createRunThroughHttp(harness.baseUrl, topic.id, "claude");
+    const compactAfterAtomicCreate = await fetch(
+      `${harness.baseUrl}/api/v1/topics/${topic.id}/discussion-group/claude`,
+      {
+        method: "PUT",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ compact: true }),
+      },
+    );
+    assert.equal(compactAfterAtomicCreate.status, 409, "单事务创建的 idle Run 必须对后续 compact 立即可见");
+    currentHandler = async () => ({ content: "单事务创建 Run 启动后完整落库的回复" });
+    await harness.orchestration.start(atomicHttpRun.id);
+    const atomicSettled = await waitForRun(
+      harness.orchestration,
+      atomicHttpRun.id,
+      (candidate) => candidate.status === "completed" || candidate.status === "failed",
+      3_000,
+    );
+    assert.equal(atomicSettled.status, "completed");
   } finally {
     release.resolve();
     await harness.close();

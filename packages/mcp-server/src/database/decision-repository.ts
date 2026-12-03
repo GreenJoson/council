@@ -64,7 +64,10 @@ export class DecisionRepository {
     const id = `decision_${randomUUID()}`;
     const now = new Date().toISOString();
     return this.#context.transaction(() => {
-      this.#topics.get(input.topicId);
+      const topic = this.#topics.get(input.topicId);
+      if (topic.status === "closed") {
+        throw new CouncilConflictError("议题已关闭，不能记录新决策。");
+      }
       const actor = this.#context.activeActorById(input.actorId);
       const actorSnapshot = toActorSnapshot(actor);
       if (input.status === "accepted" && actor.actorId !== "human") {
@@ -126,7 +129,10 @@ export class DecisionRepository {
       throw new CouncilConflictError("接受决策必须提供非空且不重复的 decisionIds。");
     }
     return this.#context.transaction(() => {
-      this.#topics.get(input.topicId);
+      const topic = this.#topics.get(input.topicId);
+      if (topic.status === "closed") {
+        throw new CouncilConflictError("议题已关闭，不能记录新决策。");
+      }
       const actor = this.#context.activeActorById(input.actorId);
       if (actor.actorId !== "human") {
         throw new CouncilConflictError("Accepted 决策必须由用户确认。");

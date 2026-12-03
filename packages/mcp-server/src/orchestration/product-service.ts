@@ -23,10 +23,12 @@ import {
   type DiscussionCycleView,
   type DiscussionCycleKind,
   type CycleReviewScope,
+  type EnsureRuntimeBindingInput,
   findCapabilityGaps,
   type MessageKind,
   type OrchestrationRun,
   type PaginatedRuns,
+  type RoundPlan,
   type RuntimeBinding,
   type CycleTaskRequirements,
   type CouncilTopicContext,
@@ -321,7 +323,11 @@ export class CouncilProductService {
       // 用户明确点名了被标记不可用的适配器：强制复检而非等 TTL，让 CLI 刚登录立即可用
       await this.#registry.ensureFreshAvailability(true);
     }
-    const rounds = [];
+    const commitTargets = plan.some((round) => Boolean(round.requestMessageId))
+      ? (this.#store.readTopicProposalSeed(topicId)?.commitTargets ?? [])
+      : [];
+    const rounds: RoundPlan[] = [];
+    const ensureRuntimeBindings: EnsureRuntimeBindingInput[] = [];
     for (const round of plan) {
       const actorId = this.#registry.actorId(round.adapterId);
       if (!actorId) {
@@ -346,7 +352,7 @@ export class CouncilProductService {
         );
       }
       const transportKind = transportKindForProtocol(provider.protocol);
-      const binding = await this.#store.ensureRuntimeBinding({
+      ensureRuntimeBindings.push({
         topicId,
         agentId: agent.id,
         actorId,
@@ -357,11 +363,18 @@ export class CouncilProductService {
         transportKind,
         processInstanceId: this.#processInstanceId,
       });
+      const maxInstructionChars = Math.min(
+        24_000,
+        Math.max(MAX_INSTRUCTION_CHARS, Math.floor((this.#config.maxContextChars ?? 100_000) * 2 / 5)),
+      );
+      const foldedInstruction = round.requestMessageId
+        ? foldRepeatedLines(round.instruction)
+        : round.instruction;
       const baseInstruction = round.requestMessageId
         ? withTrustedGitCommitTargets(
-            round.instruction.length > MAX_INSTRUCTION_CHARS
-              ? excerpt(foldRepeatedLines(round.instruction), MAX_INSTRUCTION_CHARS) : round.instruction,
-            this.#store.readTopicProposalSeed(topicId)?.commitTargets ?? [],
+            foldedInstruction.length > maxInstructionChars
+              ? excerpt(foldedInstruction, maxInstructionChars) : foldedInstruction,
+            commitTargets,
           )
         : round.instruction;
       const { blind: requestedBlind, ...rest } = round;
@@ -373,7 +386,6 @@ export class CouncilProductService {
         instruction,
         actorId,
         bindingRevision,
-        runtimeBindingId: binding.id,
       });
     }
     // 一条用户消息点名的每个成员都应回答一次。结构化圆桌沿用自己的轮数预算。
@@ -383,6 +395,7 @@ export class CouncilProductService {
     return await this.#orchestrator.createRun({
       topicId,
       plan: rounds,
+      ensureRuntimeBindings,
       policy: {
         maxRounds: sharedRequest ? rounds.length : this.#config.orchestrationDefaultMaxRounds,
         allowedAgents: this.#registry.adapterIds(),
@@ -607,6 +620,36 @@ export class CouncilProductService {
       expectedStateVersion: closing.stateVersion,
       closeReason: reason,
     });
+  }
+
+  async closeIdleAgentRuntimeBindings(
+    topicId: string,
+    agentId: string,
+    reason = "manual-compaction",
+  ): Promise<readonly RuntimeBinding[]> {
+    const closed = await this.#store.closeIdleAgentRuntimeBindings(topicId, agentId, reason);
+    await Promise.all(
+      closed.map(async (binding) =>
+        await this.#orchestrator.closeAdapterBinding(binding.agentId, binding.id)),
+    );
+    return closed;
+  }
+
+  async updateDiscussionMember(
+    topicId: string,
+    agentId: string,
+    patch: { member?: boolean; threshold?: number; compact?: boolean },
+  ) {
+    const { members, closedBindings } = await this.#store.updateDiscussionGroupMember(
+      topicId,
+      agentId,
+      patch,
+    );
+    await Promise.all(
+      closedBindings.map(async (binding) =>
+        await this.#orchestrator.closeAdapterBinding(binding.agentId, binding.id)),
+    );
+    return members;
   }
 
   async closeTopicRuntimeBindings(

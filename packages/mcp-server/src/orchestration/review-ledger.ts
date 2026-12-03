@@ -62,6 +62,9 @@ export function createReviewLedgerWriter(
     turn: RecordedTurn,
     existing: readonly WorkItem[],
   ): boolean {
+    if (turn.messageId === input.topicId || turn.messageId.startsWith("topic_")) {
+      return false;
+    }
     if (existing.some((item) => item.sourceMessageId === turn.messageId)) {
       return false;
     }
@@ -150,6 +153,9 @@ export function createReviewLedgerWriter(
     turn: RecordedTurn,
     existing: readonly WorkItem[],
   ): boolean {
+    if (turn.messageId === input.topicId || turn.messageId.startsWith("topic_")) {
+      return false;
+    }
     const message = database.getMessage(turn.messageId);
     const results = parseAgentReply(message.content).reviewResults ?? [];
     let changed = false;

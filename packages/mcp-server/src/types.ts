@@ -21,6 +21,9 @@ import type {
   WORK_ITEM_STATUSES,
 } from "./constants.js";
 import type { ActorId, ActorSnapshot } from "./actor-identity.js";
+import type { CodexRuntime } from "./codex-runtime.js";
+import type { SecretStore } from "./keychain-secret-store.js";
+import type { DnsLookupAllFn } from "./media/media-http-utils.js";
 
 export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
@@ -138,6 +141,7 @@ export interface McpCouncilConfig extends CouncilConfig {
 }
 
 export interface CouncilHttpConfig {
+  maxContextChars?: number;
   delegationWorktreeRoot?: string;
   gitCommand?: string;
   memoryMaintenanceHour?: number;
@@ -174,6 +178,15 @@ export interface CouncilHttpConfig {
   orchestrationStartupScanLimit: number;
   orchestrationShutdownTimeoutMs: number;
   runtimeBindingIdleTimeoutMs: number;
+  keychainCommand?: string;
+  /** 多模态生图/生视频全局与单项目并发任务上限；loadHttpConfig 默认 6 / 3。 */
+  mediaMaxConcurrentJobs?: number;
+  mediaMaxConcurrentPerProject?: number;
+  /** 集成测试可注入内存 SecretStore、缩短轮询间隔、注入 DNS 解析器或 CodexRuntime 替身。 */
+  mediaSecretStore?: SecretStore;
+  mediaPollIntervalMs?: number;
+  mediaDnsLookup?: DnsLookupAllFn;
+  mediaCodexRuntime?: CodexRuntime;
 }
 
 export interface Topic {

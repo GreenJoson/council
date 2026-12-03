@@ -923,6 +923,8 @@ test("v10 起链式升级到当前版本且保留既有议题与决策", async (
           { version: 23, name: "agent-reasoning-effort" },
           { version: 24, name: "product-workflows" },
           { version: 25, name: "topic-cleanup" },
+          { version: 26, name: "review-finding-completion-and-audit-revision" },
+          { version: 27, name: "video-assets" },
         ],
       );
     } finally {
@@ -1960,8 +1962,10 @@ test("账本/user_version 不一致及未来版本均 fail closed", async () => 
         (23, 'agent-reasoning-effort', '2026-01-23T00:00:00.000Z'),
         (24, 'product-workflows', '2026-01-24T00:00:00.000Z'),
         (25, 'topic-cleanup', '2026-01-25T00:00:00.000Z'),
-        (26, 'future', '2026-01-21T00:00:00.000Z');
-      PRAGMA user_version = 26;
+        (26, 'review-finding-completion-and-audit-revision', '2026-01-26T00:00:00.000Z'),
+        (27, 'video-assets', '2026-01-27T00:00:00.000Z'),
+        (28, 'future', '2026-01-28T00:00:00.000Z');
+      PRAGMA user_version = 28;
     `);
     futureDatabase.close();
     await assert.rejects(

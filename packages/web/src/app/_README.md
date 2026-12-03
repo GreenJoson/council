@@ -6,11 +6,11 @@
 
 | 文件名 | 地位 | 功能 |
 |---|---|---|
-| `App.tsx` | 入口 | 应用壳：创建内容/编排/任务/流水线/资产仓储，串起各控制器，处理桌面首次设置/致命错误/加载中前置态；V2 布局渲染图标栏、会话列表（议题 + 任务 + 流水线同流）、主区（讨论 + 可收起上下文栏）、对话框（新建议题/人工决策/派任务/起流水线/偏好/模型设置）、错误条、toast 与状态栏 |
+| `App.tsx` | 入口 | 应用壳：创建并装配各仓储/控制器；模型设置对话框接收当前可用 Agent，使多模态设置可选择润色 Agent |
 | `routes.ts` | 路由 | `WorkspaceView` 类型、`WORKSPACE_VIEWS` 常量与 `parseRoute`/`buildHash` 纯函数；`#/discussion[/<topicId>]`、`#/tasks[/<taskId>]`、`#/assets[/<assetId>]`、`#/pipelines[/<pipelineId>]`、`#/decisions`、`#/architecture`、`#/attention`，未知或空 hash 回落 discussion |
 | `use-workspace-route.ts` | 路由 | 订阅 `hashchange`、规范化初始 hash，并提供 `navigate(route, { replace })` |
 | `use-topic-route-sync.ts` | 路由 | 选中议题与 `#/discussion/<topicId>` 双向同步；hash 指向不存在的议题时回落默认选题并改写 hash |
-| `WorkspaceMain.tsx` | 视图分发 | 按路由渲染待处理、架构档案、决策记录、任务视图（`features/tasks/TasksView`，按项目 id 重挂载）、资产库（`features/assets/AssetsView`，按项目 id 重挂载）、流水线（`features/pipelines/PipelinesView`，传内容与编排 revision，按项目 id 重挂载）、议题讨论（含右栏「上下文」检查器，桌面端收起后不渲染；背景区块展开状态由 `hooks/useInspectorSections` 持有并作为受控 props 下传）或空工作区；讨论头部与编辑器的派任务/起流水线只回传草稿 |
+| `WorkspaceMain.tsx` | 视图分发 | 按路由渲染各工作区视图；向资产库、产品工作流与议题讨论透传当前可用 Agent，供统一视觉创作台选择提示词精修执行者 |
 | `app-states.tsx` | 展示 | 可恢复错误条、致命加载失败页与加载中页 |
 | `use-workspace-content.ts` | 控制器 | 内容仓储加载与 SSE 订阅、选题、接受决策、关闭议题、人工决策、新建议题 |
 | `use-orchestration-state.ts` | 控制器 | 编排快照与能力/运行错误、实施项委派状态、@ 召唤 run、圆桌、自动轮次与持久会话写操作 |

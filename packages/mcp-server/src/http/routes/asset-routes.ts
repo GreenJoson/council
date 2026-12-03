@@ -27,8 +27,8 @@ import {
 } from "../schemas.js";
 import { parse, type HttpRouteContext } from "./context.js";
 
-function sendPayload(response: Response, payload: AssetPayload): void {
-  sendInlineBytes(response, payload);
+function sendPayload(response: Response, payload: AssetPayload, rangeHeader?: string): void {
+  sendInlineBytes(response, payload, rangeHeader);
 }
 
 /** 入库结果：命中去重返回 200 与既有资产，新建返回 201。 */
@@ -126,7 +126,7 @@ export function registerAssetRoutes(app: Express, context: HttpRouteContext): vo
       }
       throw error;
     }
-    sendPayload(response, payload);
+    sendPayload(response, payload, request.headers.range);
   });
 
   app.get("/api/v1/assets/:assetId/thumbnail", async (request, response) => {
@@ -138,7 +138,7 @@ export function registerAssetRoutes(app: Express, context: HttpRouteContext): vo
     if (!payload) {
       throw new HttpError(404, "该资产没有可用的缩略图。");
     }
-    sendPayload(response, payload);
+    sendPayload(response, payload, request.headers.range);
   });
 
   app.post("/api/v1/assets/:assetId/links", (request, response) => {

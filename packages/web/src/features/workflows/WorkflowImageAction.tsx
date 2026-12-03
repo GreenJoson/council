@@ -26,6 +26,8 @@ export function WorkflowImageAction({
   const pipelines = useMemo(() => createPipelineRepository(), []);
   async function attach(detail: PipelineDetail) {
     setPending(detail);
+    const now = new Date();
+    const localDate = `${String(now.getFullYear())}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const ok = await apply({
       type: "entry",
       roundId: round.id,
@@ -36,7 +38,7 @@ export function WorkflowImageAction({
         kind: "pipeline",
         title: detail.task.title,
         evidence: detail.document.request.goal,
-        date: new Date().toISOString().slice(0, 10),
+        date: localDate,
       },
     });
     if (ok) setPending(undefined);

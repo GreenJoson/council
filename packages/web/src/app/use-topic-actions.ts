@@ -48,10 +48,11 @@ export function useTopicActions({
   setToastMessage,
 }: TopicActionsOptions) {
   const { t } = useI18n();
-  const [isPublishing, setIsPublishing] = useState(false);
+  const [publishingTopicIds, setPublishingTopicIds] = useState<ReadonlySet<string>>(new Set());
   const [workItemBusyAction, setWorkItemBusyAction] = useState<string | null>(null);
   const { activeTopicId, workspace, setWorkspace, setErrorMessage } = content;
   const { orchestration, workItemDelegations } = orchestrationState;
+  const isPublishing = Boolean(activeTopicId && publishingTopicIds.has(activeTopicId));
 
   /**
    * 先发布人类消息，再按需启动 Agent 回复。启动失败仍保留已经发布的消息。
@@ -61,21 +62,32 @@ export function useTopicActions({
     text: string,
     mention?: MentionPublishRequest,
   ): Promise<boolean> {
-    setIsPublishing(true);
+    const targetTopicId = activeTopicId;
+    if (!targetTopicId) {
+      return false;
+    }
+    setPublishingTopicIds((current) => new Set(current).add(targetTopicId));
     setErrorMessage(null);
     try {
       const published = await repository.publishMessage({
-        topicId: activeTopicId,
+        topicId: targetTopicId,
         author: "human",
         kind,
         content: text,
       });
-      const requestMessageId = published.topics
-        .find((topic) => topic.id === activeTopicId)
+      let requestMessageId = published.topics
+        .find((topic) => topic.id === targetTopicId)
         ?.messages
         .filter((message) => message.author === "human" && message.content === text)
         .at(-1)
         ?.id;
+      if (!requestMessageId) {
+        const detail = await repository.loadTopicDetail(targetTopicId).catch(() => undefined);
+        requestMessageId = detail?.messages
+          .filter((message) => message.author === "human" && message.content === text)
+          .at(-1)
+          ?.id;
+      }
       // 桌面模式人工发帖直写 SQLite，服务端不会自动挂接；这里统一补挂（幂等），失败不影响已发布消息。
       if (requestMessageId) {
         await linkReferencedAssetsToMessage(text, requestMessageId);
@@ -87,13 +99,17 @@ export function useTopicActions({
       if (!requestMessageId) {
         throw new Error(t("公开请求已发布，但无法冻结对应消息，Agent 调用未启动。"));
       }
-      await orchestrationState.triggerMentionRun(mention, requestMessageId);
+      await orchestrationState.triggerMentionRun(mention, requestMessageId, targetTopicId);
       return true;
     } catch (error: unknown) {
       setErrorMessage(getErrorMessage(error));
       return false;
     } finally {
-      setIsPublishing(false);
+      setPublishingTopicIds((current) => {
+        const next = new Set(current);
+        next.delete(targetTopicId);
+        return next;
+      });
     }
   }
 

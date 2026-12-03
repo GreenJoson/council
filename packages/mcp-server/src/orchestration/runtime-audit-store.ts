@@ -39,7 +39,9 @@ export class RuntimeAuditStore implements RuntimeEventSink {
 
   constructor(databasePath: string, busyTimeoutMs: number) {
     this.#database = new DatabaseSync(databasePath);
-    this.#database.exec(`PRAGMA foreign_keys = ON; PRAGMA busy_timeout = ${busyTimeoutMs};`);
+    this.#database.exec(
+      `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = ${busyTimeoutMs};`,
+    );
   }
 
   append(input: Omit<AuditEvent, "id" | "createdAt">): void {
