@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.16.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.16.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.16.1 — 2026-12-05
+
+The discussion composer is now a single rounded card. Image attachment, commit links, task and pipeline shortcuts, connection status and a round send button share one row inside the card, replacing the mode bars stacked above the input. Typing `@` opens a Recent / Bots / Files picker above the card to call one or all bots or insert a project file reference. Fixed a 1px timeline shift while typing that stopped the discussion from following new messages after posting.
 
 ### 0.16.0 — 2026-12-03
 

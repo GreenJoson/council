@@ -80,8 +80,10 @@ def verify_docked_composer_and_jump(page) -> None:
     timeline = page.locator(".message-timeline")
     dock = page.locator(".discussion-composer-dock")
     back = page.get_by_role("button", name="回到底部", exact=True)
-    editor = dock.locator(".composer-editor")
+    # 输入框与底部工具栏同处一张带 1px 边框的圆角卡片（边框在卡片上，而不是内层 textarea 容器）。
+    editor = dock.locator(".composer-card")
     assert editor.evaluate("e => getComputedStyle(e).borderTopWidth") == "1px"
+    assert editor.locator("textarea").count() == 1 and editor.locator(".publish-button").count() == 1
     assert dock.get_by_role("button", name="Rebuttal", exact=True).count() == 0
     timeline.evaluate("e => { e.scrollTop = e.scrollHeight }")
     back.wait_for(state="hidden")

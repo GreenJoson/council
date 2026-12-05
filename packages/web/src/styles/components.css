@@ -590,21 +590,181 @@
   line-height: 1.6;
 }
 
-.composer-editor {
-  margin: 8px 0;
+/* 一体化输入卡片：输入框在上，工具与圆形发送按钮在卡片底部同一行；@ 浮层以卡片为锚点向上弹出 */
+.composer-card {
+  position: relative;
+  margin: 2px 0 4px;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-medium);
-  background: var(--color-surface);
+  border-radius: 18px;
+  background: var(--color-surface-raised);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.12);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-.composer-editor:focus-within {
-  border-color: var(--color-focus);
-  box-shadow: inset 0 0 0 1px var(--color-focus);
+.composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--color-focus) 72%, var(--color-border-strong));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-focus) 16%, transparent),
+    0 6px 22px rgba(0, 0, 0, 0.12);
 }
 
-.composer-editor textarea {
+.composer-editor {
   margin: 0;
-  padding: 8px 12px;
+}
+
+.composer-card .composer-editor textarea {
+  margin: 0;
+  padding: 14px 16px 4px;
+  font-size: 14px;
+}
+
+.composer-card-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px 8px 8px;
+}
+
+.composer-card-tools,
+.composer-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.composer-card-actions {
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.composer-icon-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.composer-icon-button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.composer-icon-button.is-active {
+  background: color-mix(in srgb, var(--color-focus) 14%, transparent);
+  color: var(--color-focus);
+}
+
+.composer-icon-button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.composer-icon-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-focus);
+  color: var(--color-text-on-primary);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.composer-card-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--color-border);
+}
+
+.composer-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.composer-mode-chip:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.composer-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 200px;
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.composer-sync-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-sync-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-positive);
+}
+
+.composer-sync[data-status="syncing"] .composer-sync-dot {
+  background: var(--color-warning);
+}
+
+.composer-sync[data-status="offline"] .composer-sync-dot {
+  background: var(--color-danger);
+}
+
+.composer-card-actions .composer-hint {
+  padding: 0 2px;
+  font-family: var(--font-mono);
+}
+
+.composer .publish-button.composer-send-button {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.composer .publish-button.composer-send-button:disabled {
+  opacity: 0.32;
 }
 
 .composer textarea::placeholder {

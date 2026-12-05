@@ -7,6 +7,8 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { CouncilMessage, Decision, PaginatedTopics, Topic, TopicDetail, WorkItem } from "../src/types.js";
@@ -441,5 +443,55 @@ test("REST API 的 5xx 不泄漏内部错误", async () => {
     assert.doesNotMatch(JSON.stringify(envelope), /database|sqlite|closed/i);
   } finally {
     await broken.close();
+  }
+});
+
+test("REST API 项目文件候选接口优先返回根目录 _README.md 且过滤敏感/隐藏目录与符号链接", async () => {
+  const projectDir = mkdtempSync(path.join(tmpdir(), "council-topic-files-"));
+  const outsideFile = path.join(tmpdir(), `council-outside-${String(Date.now())}.md`);
+  writeFileSync(outsideFile, "outside", "utf8");
+  writeFileSync(path.join(projectDir, "_README.md"), "# Index\n", "utf8");
+  writeFileSync(path.join(projectDir, "package.json"), "{}\n", "utf8");
+  writeFileSync(path.join(projectDir, ".env"), "SECRET=1\n", "utf8");
+  writeFileSync(path.join(projectDir, ".DS_Store"), "bin", "utf8");
+  mkdirSync(path.join(projectDir, "src"), { recursive: true });
+  writeFileSync(path.join(projectDir, "src", "Composer.tsx"), "export {};\n", "utf8");
+  mkdirSync(path.join(projectDir, "node_modules", "pkg"), { recursive: true });
+  writeFileSync(path.join(projectDir, "node_modules", "pkg", "index.js"), "", "utf8");
+  mkdirSync(path.join(projectDir, ".claude"), { recursive: true });
+  writeFileSync(path.join(projectDir, ".claude", "note.md"), "", "utf8");
+  symlinkSync(outsideFile, path.join(projectDir, "linked.md"));
+
+  const harness = await startHttpHarness();
+  try {
+    const topicRes = await fetch(`${harness.baseUrl}/api/v1/topics`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        title: "文件检索测试",
+        question: "验证 @ 文件候选",
+        projectPath: projectDir,
+      }),
+    });
+    const topic = (await readEnvelope<Topic>(topicRes)).data!;
+
+    const allRes = await fetch(`${harness.baseUrl}/api/v1/topics/${topic.id}/files?limit=20`);
+    assert.equal(allRes.status, 200);
+    const allItems = (await readEnvelope<{ items: Array<{ name: string; relativePath: string }> }>(allRes)).data!.items;
+    assert.equal(allItems[0]?.relativePath, "_README.md");
+    const paths = allItems.map((i) => i.relativePath);
+    assert.equal(paths.includes("src/Composer.tsx"), true);
+    assert.equal(paths.includes(".env"), false);
+    assert.equal(paths.includes(".DS_Store"), false);
+    assert.equal(paths.includes("linked.md"), false);
+    assert.equal(paths.some((p) => p.startsWith("node_modules/") || p.startsWith(".claude/")), false);
+
+    const filteredRes = await fetch(`${harness.baseUrl}/api/v1/topics/${topic.id}/files?q=composer`);
+    const filtered = (await readEnvelope<{ items: Array<{ name: string; relativePath: string }> }>(filteredRes)).data!.items;
+    assert.deepEqual(filtered, [{ name: "Composer.tsx", relativePath: "src/Composer.tsx" }]);
+  } finally {
+    await harness.close();
+    rmSync(projectDir, { recursive: true, force: true });
+    rmSync(outsideFile, { force: true });
   }
 });

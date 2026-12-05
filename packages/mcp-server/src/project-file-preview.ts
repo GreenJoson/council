@@ -1,21 +1,21 @@
 /**
  * @input  依赖：议题绑定项目、文件引用、集中预览预算与敏感路径策略、assets/asset-sniff 的文件头嗅探
- * @output 导出：ProjectFilePreviewService（preview 只读文本/Markdown/HTML 源码/表格预览、image 项目内图片字节只读出站、
- *         readProjectFile 按项目相对路径读字节供 HTML 页面视图端口出站、resolveHtml 校验「在浏览器中打开」的目标）与 ProjectImagePayload
+ * @output 导出：ProjectFilePreviewService（listFiles 受控扫描项目相对文件候选、preview 只读文本/Markdown/HTML 源码/表格预览、image 项目内图片字节只读出站、
+ *         readProjectFile 按项目相对路径读字节供 HTML 页面视图端口出站、resolveHtml 校验「在浏览器中打开」的目标）与 ProjectImagePayload、ProjectFileListItem
  * @pos    HTTP 文件入口的业务边界；解析与读取两段共用：拒绝越界/敏感路径及符号链接逃逸，文件内容不写数据库与日志；
  *         图片出站要求扩展名与文件头都是图片，大小沿用预览上限；HTML 页面引用的相对资源也逐个走同一套解析与读取
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 import { constants } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { getAsset, isSea } from "node:sea";
 import { sniffAssetMime } from "./assets/asset-sniff.js";
 import { HttpError } from "./http/responses.js";
-import { isProtectedProjectRelativePath } from "./project-path-policy.js";
+import { IGNORED_PROJECT_DIRECTORIES, isProtectedProjectRelativePath } from "./project-path-policy.js";
 import { DEFAULT_PROJECT_FILE_PREVIEW_CONFIG, type ProjectFilePreviewConfig } from "./project-file-preview-config.js";
 
 const TEXT_EXTENSIONS = new Set([
@@ -32,6 +32,14 @@ export interface ProjectImagePayload {
   mime: string;
   name: string;
 }
+
+export interface ProjectFileListItem {
+  name: string;
+  relativePath: string;
+}
+
+const MAX_LIST_SCAN_FILES = 5_000;
+const MAX_LIST_SCAN_DIRS = 800;
 
 function within(root: string, target: string): boolean {
   const rel = path.relative(root, target);
@@ -53,6 +61,81 @@ function localPath(href: string): string {
 export class ProjectFilePreviewService {
   #active = false;
   constructor(readonly config: ProjectFilePreviewConfig = DEFAULT_PROJECT_FILE_PREVIEW_CONFIG) {}
+
+  /**
+   * 面向讨论编辑器 `@` 弹窗的项目文件候选检索：
+   * 按广度优先扫描项目普通文件（跳过符号链接、忽略目录与受保护敏感路径），优先返回根目录文档与文件名匹配项。
+   */
+  async listFiles(projectPath: string | undefined, query = "", limit = 24): Promise<ProjectFileListItem[]> {
+    if (!projectPath) return [];
+    let root: string;
+    try {
+      root = await realpath(projectPath);
+    } catch {
+      return [];
+    }
+    const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+    const q = query.trim().toLowerCase();
+    const candidates: Array<ProjectFileListItem & { depth: number; score: number }> = [];
+    const queue: Array<{ abs: string; rel: string; depth: number }> = [{ abs: root, rel: "", depth: 0 }];
+    let scannedFiles = 0;
+    let scannedDirs = 0;
+
+    while (queue.length > 0 && scannedFiles < MAX_LIST_SCAN_FILES && scannedDirs < MAX_LIST_SCAN_DIRS) {
+      const current = queue.shift()!;
+      scannedDirs += 1;
+      let entries;
+      try {
+        entries = await readdir(current.abs, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const rel = current.rel ? `${current.rel}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (
+            entry.name.startsWith(".")
+            || IGNORED_PROJECT_DIRECTORIES.has(entry.name.toLowerCase())
+            || isProtectedProjectRelativePath(rel)
+          ) {
+            continue;
+          }
+          queue.push({ abs: path.join(current.abs, entry.name), rel, depth: current.depth + 1 });
+          continue;
+        }
+        if (!entry.isFile() || entry.name === ".DS_Store" || isProtectedProjectRelativePath(rel)) {
+          continue;
+        }
+        scannedFiles += 1;
+        const lowerName = entry.name.toLowerCase();
+        const lowerRel = rel.toLowerCase();
+        if (q && !lowerName.includes(q) && !lowerRel.includes(q)) {
+          continue;
+        }
+        let score = 100 + current.depth * 10;
+        if (!q) {
+          if (current.depth === 0 && lowerName.startsWith("_readme")) score = 0;
+          else if (current.depth === 0 && lowerName.startsWith("readme")) score = 1;
+          else if (lowerName.endsWith(".md")) score = 20 + current.depth * 10;
+        } else if (lowerName === q) {
+          score = 0;
+        } else if (lowerName.startsWith(q)) {
+          score = 5 + current.depth;
+        } else if (lowerName.includes(q)) {
+          score = 15 + current.depth;
+        } else {
+          score = 35 + current.depth;
+        }
+        candidates.push({ name: entry.name, relativePath: rel, depth: current.depth, score });
+        if (scannedFiles >= MAX_LIST_SCAN_FILES) break;
+      }
+    }
+
+    candidates.sort((a, b) => a.score - b.score || a.relativePath.localeCompare(b.relativePath));
+    return candidates.slice(0, safeLimit).map(({ name, relativePath }) => ({ name, relativePath }));
+  }
 
   async preview(projectPath: string | undefined, href: string, basePath?: string) {
     const { absolute, relativePath } = await this.#resolve(projectPath, href, basePath);

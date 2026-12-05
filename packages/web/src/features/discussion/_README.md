@@ -12,7 +12,7 @@
 | `MessageJumpRail.tsx` | 导航 | 按当前议题实际消息卡数量渲染一一对应的阶梯节点；点击平滑跳转到对应卡片，当前阅读卡跟随滚动高亮 |
 | `MessageCard.tsx` | 核心 | 以消息行冻结 Actor 快照展示历史作者，避免身份重命名改写旧卡片；渲染公开 proposal/critique/rebuttal/synthesis，把 `council-fix` 尾块呈现为关联提交证据卡、`council-dispatch` 尾块呈现为派活方案卡，并提供正文折叠、Markdown/Mermaid 与引用回复 |
 | `PipelineDispatchCard.tsx` | 交互 | 派活方案卡：模板、目标、交付物清单、参考图数与「按此起流水线」按钮（自带忙碌与错误态）；方案解析不了只显示问题提示；按钮回调经 DiscussionPanel → WorkspaceMain → App 壳，成功后跳到流水线页 |
-| `Composer.tsx` | 写入 | 顶部「讨论 / 派任务 / 起流水线」模式分段与「@ 点名 / 全部 Bots / 仅发帖」召唤模式切换；支持快捷点击 Bot 芯片点名或一键召唤全部可用 Bot 依次回答，普通回复可由 Agent 标记类型（支持 ⌘Enter）、结构化关联提交、引用回复和图片引用；按议题隔离草稿并在发帖后创建受控运行 |
+| `Composer.tsx` | 写入 | 一体化圆角输入卡片：输入框在上，底部同一行放「＋引用图片 / 关联提交 / 派任务 / 起流水线 / 同步状态 / 圆形发送」；仅在输入 `@` 后以卡片为锚点向上弹出「最近 / BOTS / 文件」分组浮层（键盘跳过不可调用 Bot，支持召唤单个/全部 Bot 或插入项目文件 Markdown 引用），并支持 ⌘Enter 发布、结构化关联提交、引用回复、图片引用与按议题代次隔离草稿 |
 | `use-composer-images.ts` | 状态 | 编辑器引用图片 hook：桌面端经 `chooseImageFile` + `ingestLocalFile`，浏览器端经隐藏文件输入/粘贴 + `uploadImage`；只收图片，忙碌/错误状态与插入回调交给 Composer |
 | `InspectorPanel.tsx` | 上下文 | 右侧「上下文」栏，自上而下：圆桌（透传人工决策入口）→ 可空拟议决策与 Human / Accepted 人工结束入口 → 紧凑实施进度 → 自动轮次 → 状态/所有者/参与者/更新摘要 → 只读的约束、证据、备选方案（默认收起只露标题与数量，整行标题即开关，展开集合与切换回调由上层 `useInspectorSections` 受控传入并跨会话记住）；长任务清单交给主列任务 tab，owner/备选作者优先使用各自行冻结快照 |
 | `CyclePanel.tsx` | 圆桌 | 开局勾选参与名册，按 Actor 标出发起人并展示“首轮跳过”后的真实顺序；以分段控件选择方案/当前工作区/Commit 三种范围，轮次上限取自全局偏好（`useCycleRoundBudget`）只做告知不提供输入；展示能力缺口、阶段轨道、阻断结果与累计度量；轮次耗尽仍有阻断分歧时给出「我来裁决」（打开人工决策）与「再给 1 轮」（同名册同范围续一轮）；审核圆桌停在 `await_fix` 时给出未关闭数与「已修复，开始复审」入口 |

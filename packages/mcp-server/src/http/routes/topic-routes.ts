@@ -102,6 +102,21 @@ export function registerTopicRoutes(app: Express, context: HttpRouteContext): vo
     sendSuccess(response, topic, "议题已创建。", 201);
   });
 
+  app.get("/api/v1/topics/:topicId/files", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    const query = parse(
+      z.strictObject({
+        q: z.string().max(200).optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(24),
+      }),
+      request.query,
+    );
+    response.set("Cache-Control", "no-store");
+    const { projectPath } = database.getTopic(topicId);
+    const items = await projectFiles.listFiles(projectPath, query.q ?? "", query.limit);
+    sendSuccess(response, { items });
+  });
+
   app.post("/api/v1/topics/:topicId/files/preview", async (request, response) => {
     const { topicId } = parse(topicParamsSchema, request.params);
     const input = parse(projectFileReferenceSchema, request.body);

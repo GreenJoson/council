@@ -343,6 +343,17 @@
     display: none;
   }
 
+  /* 窄屏输入卡片：派任务/起流水线只留图标，同步状态只留圆点 */
+  .composer-mode-chip {
+    padding: 0 8px;
+  }
+
+  .composer-mode-chip-label,
+  .composer-sync-label,
+  .composer-card-actions .composer-hint {
+    display: none;
+  }
+
   .architecture-view-header {
     padding: 15px 13px 0;
   }
