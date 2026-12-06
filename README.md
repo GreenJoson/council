@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.16.2**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.16.3**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.16.3 — 2026-12-07
+
+Discussion `@` mentions now honor each Agent's configured execution permission profile: `read_only` bots stay read-only, while Claude, Codex, and OpenAI-compatible bots configured with `workspace_write` or `danger_full_access` can directly edit project files and run operations when mentioned in discussion (with execution turn budgets for Claude). Updated the permission hint copy in Model Router settings.
 
 ### 0.16.2 — 2026-12-07
 

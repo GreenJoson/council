@@ -625,6 +625,7 @@ export function createProductionOrchestrationService(
           adapterId: agent.id,
           maxContextChars: councilConfig.maxContextChars,
           getModel: () => modelRouter.getAgent(agent.id)?.model || councilConfig.claudeModel,
+          getPermissionProfile: () => modelRouter.getAgent(agent.id)?.permissionProfile,
           imageResolver: promptImageResolver,
         }),
         // 与 Codex 同形：声明 image_input，P3 流水线 brief/review 阶段据此读取参考图与产物。
@@ -648,6 +649,7 @@ export function createProductionOrchestrationService(
           maxContextChars: councilConfig.maxContextChars,
           getReasoningEffort: () => modelRouter.getAgent(agent.id)?.reasoningEffort,
           getModel: () => modelRouter.getAgent(agent.id)?.model || councilConfig.codexModel,
+          getPermissionProfile: () => modelRouter.getAgent(agent.id)?.permissionProfile,
           imageResolver: promptImageResolver,
         }),
         // 生图探针随可用性一起刷新：只有探针通过才声明 image_generate/image_input。

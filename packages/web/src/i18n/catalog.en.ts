@@ -864,7 +864,7 @@ export const englishCatalog: Readonly<Record<string, string>> = {
   "审核者": "Reviewer",
   "执行 + 审核": "Execute + review",
   "执行权限": "Execution permission",
-  "普通 @ 对话始终只读；这里是显式委派任务的权限上限": "Normal @ conversations are always read-only; this is the permission ceiling for explicit task delegation",
+  "作用于讨论区 @ 对话与委派任务；仅讨论保持只读，工作区执行与完全控制允许直接修改项目文件": "Applies to both discussion @ chats and delegated tasks; Read-only keeps chats read-only, while Workspace write and Full access allow editing project files directly",
   "仅讨论": "Discussion only",
   "只能阅读、分析和审核，不修改项目": "Can read, analyze, and review, but cannot modify the project",
   "工作区执行": "Workspace execution",

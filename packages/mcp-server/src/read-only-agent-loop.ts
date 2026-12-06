@@ -233,8 +233,8 @@ export class ReadOnlyAgentLoop {
     private readonly config: CouncilConfig,
   ) {}
 
-  generate(input: ReadOnlyAgentLoopInput): Promise<string> {
-    return this.run(input, "discussion");
+  generate(input: ReadOnlyAgentLoopInput, allowWrite = false): Promise<string> {
+    return this.run(input, allowWrite ? "execution" : "discussion");
   }
 
   protected async run(input: ReadOnlyAgentLoopInput, mode: "discussion" | "execution" | "inspection", onEdit?: (receipt: EditReceipt) => void): Promise<string> {

@@ -422,7 +422,7 @@ export function AgentDefinitionEditor({
         </fieldset>
         <fieldset className="agent-policy-fieldset">
           <legend>{t("执行权限")}</legend>
-          <small>{t("普通 @ 对话始终只读；这里是显式委派任务的权限上限")}</small>
+          <small>{t("作用于讨论区 @ 对话与委派任务；仅讨论保持只读，工作区执行与完全控制允许直接修改项目文件")}</small>
           <div className="agent-permission-options">
             {permissionOptions.map((option) => {
               const roleCanExecute = draft.executionRole === "executor" || draft.executionRole === "hybrid";
