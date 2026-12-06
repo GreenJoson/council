@@ -42,7 +42,7 @@ if (args[0] === "app-server") {
   });
 }
 
-if (args.includes("--input-format") && optionValue("--input-format") === "stream-json") {
+if (args.includes("--input-format") && optionValue("--input-format") === "stream-json" && args.includes("--no-session-persistence")) {
   process.stdin.once("data", data => {
     const request = JSON.parse(data.toString());
     if (request.request?.subtype !== "initialize") process.exit(1);
@@ -79,6 +79,20 @@ process.stdin.on("data", (chunk) => {
   prompt += chunk;
 });
 process.stdin.on("end", () => {
+  // 多模态召唤使用 --input-format stream-json 发送单条 user 消息；解出文本段供后续桩分支匹配。
+  if (optionValue("--input-format") === "stream-json" && !args.includes("--no-session-persistence")) {
+    try {
+      const frame = JSON.parse(prompt.trim());
+      if (frame?.type === "user" && Array.isArray(frame.message?.content)) {
+        prompt = frame.message.content
+          .filter((part) => part && part.type === "text" && typeof part.text === "string")
+          .map((part) => part.text)
+          .join("\n");
+      }
+    } catch {
+      // 非 JSON 保持原样
+    }
+  }
   if (args[0] === "exec" && args[args.indexOf("--enable") + 1] === "image_generation") {
     fakeImageGeneration(prompt);
     return;

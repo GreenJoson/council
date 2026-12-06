@@ -364,7 +364,7 @@ export class AgentRegistry {
       return;
     }
     const snapshot = await this.#modelRouter.snapshot();
-    this.#agentAvatars = snapshot.agents.flatMap(a => a.avatarId ? [{ agentId: a.id, actorId: a.actorId, avatarId: a.avatarId }] : []);
+    this.#agentAvatars = this.#modelRouter.listAllAgentAvatars();
     const providers = new Map(snapshot.providers.map((provider) => [provider.id, provider]));
     const enabledIds = new Set<string>();
     for (const agent of snapshot.agents) {

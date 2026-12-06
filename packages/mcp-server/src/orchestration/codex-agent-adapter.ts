@@ -1,6 +1,6 @@
 /**
- * @input  依赖：公开 Council 上下文、CodexRuntime、统一 RuntimeEvent、Agent AbortSignal 与派活尾块协议说明
- * @output 导出：复用议题 session、发出公开消息事件、脱敏诊断、安全失败原因与恢复分类的适配器
+ * @input  依赖：公开 Council 上下文、CodexRuntime、提示词图片解析器、统一 RuntimeEvent、Agent AbortSignal 与派活尾块协议说明
+ * @output 导出：复用议题 session、以 --image 附带引用图片、发出公开消息事件、脱敏诊断、安全失败原因与恢复分类的适配器
  * @pos    编排 AgentAdapter 与 Codex `exec resume` 逻辑持久会话之间的安全流式桥梁
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -19,12 +19,15 @@ import { logger } from "../logger.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "../pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "../project-path.js";
 import { buildAgentDiscussionPrompt } from "../discussion-context.js";
+import { invocationPromptTexts, preparePromptImages, type PromptImageResolver } from "../assets/prompt-image-attachments.js";
 export interface CodexAgentAdapterOptions {
   adapterId?: string;
   maxContextChars: number;
   model?: string;
   getReasoningEffort?: () => string | undefined;
   getModel?: () => string | undefined;
+  /** 解析提示词里的 council-asset 图片引用；缺省时引用只保留文字占位。 */
+  imageResolver?: PromptImageResolver;
 }
 
 function formatTrustedPrefix(input: AgentInvocation): string {
@@ -128,12 +131,16 @@ export class CodexAgentAdapter implements AgentAdapter {
       runtimeBindingId: input.runtimeBindingId,
     };
     try {
-      const prompt = buildPrompt(input, this.options.maxContextChars, options.runtimeEvents);
+      // Codex CLI 的 exec 与 exec resume 都支持 --image：引用图片改写为「[图片 k]」占位，按序附带本机文件。
+      const images = await preparePromptImages(
+        invocationPromptTexts(input), cwd, this.options.imageResolver, "codex-agent");
+      const prompt = buildPrompt(images.invocation(input, "attached"), this.options.maxContextChars, options.runtimeEvents);
       const model = this.options.getModel?.() ?? this.options.model;
       const response = await this.runtime.generate({
         reasoningEffort: this.options.getReasoningEffort?.(),
         prompt,
         cwd,
+        ...(images.images.length > 0 ? { imagePaths: images.images.map((image) => image.absolutePath) } : {}),
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(model ? { model } : {}),
         signal: options.signal,

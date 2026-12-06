@@ -82,6 +82,15 @@ export default function App() {
   const executionRevision = orch.orchestration?.revision;
   const taskStream = useTasks(taskRepository, {}, content.workspace, executionRevision);
   const pipelineStream = usePipelines(pipelineRepository, content.workspace, executionRevision);
+  const dispatchedPipelinesByMessage = useMemo(() => {
+    const map = new Map<string, (typeof pipelineStream.pipelines)[number]>();
+    for (const item of pipelineStream.pipelines) {
+      if (item.sourceMessageId && !item.cancelled && !map.has(item.sourceMessageId)) {
+        map.set(item.sourceMessageId, item);
+      }
+    }
+    return map;
+  }, [pipelineStream.pipelines]);
   const [searchQuery, setSearchQuery] = useState("");
   const [decisionFocus, setDecisionFocus] = useState<DecisionRecordFocusRequest | null>(null);
   /*
@@ -133,6 +142,7 @@ export default function App() {
   // 讨论消息派活卡：服务端从已存消息重解析并起流水线；同一条消息已起过时返回那条，一样跳过去
   async function handleDispatchPipeline(topicId: string, messageId: string): Promise<void> {
     const result = await pipelineRepository.dispatchPipeline(topicId, messageId);
+    pipelineStream.reload();
     setToastMessage(result.created ? t("已按派活方案起流水线，开始生图") : t("这条消息已经起过流水线"));
     navigate({ view: "pipelines", pipelineId: result.pipeline.task.id });
   }
@@ -193,7 +203,9 @@ export default function App() {
           onToggleContext={() => setIsContextCollapsed((current) => !current)}
           onCloseInspector={() => setIsInspectorOpen(false)}
           onOpenTaskCreate={setTaskDraft} onOpenPipelineCreate={setPipelineDraft}
-          onDispatchPipeline={handleDispatchPipeline} />
+          onDispatchPipeline={handleDispatchPipeline}
+          dispatchedPipelinesByMessage={dispatchedPipelinesByMessage}
+          onOpenPipeline={(pipelineId) => navigate({ view: "pipelines", pipelineId })} />
       </div>
       {(isTopicsOpen || isInspectorOpen) ? (
         <button className="panel-scrim" type="button" aria-label={t("关闭侧边面板")}

@@ -17,6 +17,7 @@ import {
   methods,
   ndJsonStream,
   type ClientConnection,
+  type ContentBlock,
   type RequestPermissionRequest,
   type SessionConfigOption,
   type SessionConfigSelectGroup,
@@ -28,6 +29,7 @@ import {
   type RuntimeCapabilityKey,
 } from "council-orchestrator";
 import type { CouncilConfig } from "./types.js";
+import { readPromptImageBase64, type PromptImage } from "./assets/prompt-image-attachments.js";
 import type { AcpRuntimeDefinition } from "./acp-runtime-registry.js";
 import {
   IS_POSIX,
@@ -82,6 +84,10 @@ export interface AcpDelegatedRuntimeInput {
   bindingId: string;
   cwd: string;
   prompt: string;
+  /** 当 ACP 进程未声明 promptCapabilities.image 时改用的降级提示词（明确告知无法查看图片）。 */
+  promptWhenImageUnsupported?: string;
+  /** 随提示词附带的本机图片；仅当 agent initialize 声明 promptCapabilities.image === true 时以 ACP image 块发出。 */
+  images?: readonly Pick<PromptImage, "mime" | "absolutePath">[];
   model: string;
   gitCommitTargets?: readonly GitCommitGrant[];
   sessionId?: string;
@@ -121,6 +127,8 @@ interface ManagedAcpProcess {
   model: string;
   gitCommitTargets: readonly GitCommitGrant[];
   sessionId: string;
+  /** 由 initialize 响应的 agentCapabilities.promptCapabilities.image 决定。 */
+  supportsImagePrompt: boolean;
   child: ChildProcessWithoutNullStreams;
   connection: ClientConnection;
   completion: Promise<void>;
@@ -552,11 +560,25 @@ export class AcpDelegatedRuntime {
     };
     input.signal?.addEventListener("abort", cancel, { once: true });
     try {
+      const attachImages = managed.supportsImagePrompt && (input.images?.length ?? 0) > 0;
+      const promptBlocks: ContentBlock[] = [{
+        type: "text",
+        text: attachImages ? input.prompt : (input.promptWhenImageUnsupported ?? input.prompt),
+      }];
+      if (attachImages && input.images) {
+        for (const image of input.images) {
+          promptBlocks.push({
+            type: "image",
+            mimeType: image.mime,
+            data: await readPromptImageBase64(image),
+          });
+        }
+      }
       const response = await managed.connection.agent.request(
         methods.agent.session.prompt,
         {
           sessionId: managed.sessionId,
-          prompt: [{ type: "text", text: input.prompt }],
+          prompt: promptBlocks,
         },
         input.signal ? { cancellationSignal: input.signal } : undefined,
       );
@@ -733,7 +755,7 @@ export class AcpDelegatedRuntime {
     const connection = app.connect(stream);
     const startupSignal = AbortSignal.timeout(this.config.acpStartupTimeoutMs);
     try {
-      await connection.agent.request(
+      const initialized = await connection.agent.request(
         methods.agent.initialize,
         {
           protocolVersion: PROTOCOL_VERSION,
@@ -748,6 +770,7 @@ export class AcpDelegatedRuntime {
         },
         { cancellationSignal: startupSignal },
       );
+      const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
       const mcpServers = grantedCapabilities.includes("git_diff")
         ? [readOnlyGitMcpServerConfig(
             rootRealPath,
@@ -800,6 +823,7 @@ export class AcpDelegatedRuntime {
         model,
         gitCommitTargets,
         sessionId: activeSessionId,
+        supportsImagePrompt,
         child,
         connection,
         completion,

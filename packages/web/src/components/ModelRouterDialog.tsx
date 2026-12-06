@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n/I18nProvider";
+import { uploadCustomAvatar } from "../data/custom-avatars";
 import type { OrchestrationRepository } from "../data/orchestration-repository";
 import type {
   AgentDefinition,
@@ -129,14 +130,18 @@ function findBrand(snapshot: ModelRouterSnapshot, provider: ProviderProfile | un
     : undefined;
 }
 
-function sameAgentDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
-  return JSON.stringify(agent.persona) === JSON.stringify(draft.persona) && agent.avatarId === draft.avatarId && agent.displayName === draft.displayName
+function sameAgentNonAvatarDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
+  return JSON.stringify(agent.persona) === JSON.stringify(draft.persona) && agent.displayName === draft.displayName
     && agent.reasoningEffort === draft.reasoningEffort
     && agent.model === draft.model
     && agent.mentionAlias === draft.mentionAlias
     && agent.enabled === draft.enabled
     && agent.permissionProfile === draft.permissionProfile
     && agent.executionRole === draft.executionRole;
+}
+
+function sameAgentDraft(agent: AgentDefinition, draft: AgentDefinitionDraft): boolean {
+  return agent.avatarId === draft.avatarId && sameAgentNonAvatarDraft(agent, draft);
 }
 
 function sameProviderDraft(provider: ProviderProfile, draft: ProviderProfileDraft): boolean {
@@ -211,6 +216,7 @@ export function ModelRouterDialog({
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [removeConfirming, setRemoveConfirming] = useState(false);
   const [busyAction, setBusyAction] = useState<"save" | "test" | "remove" | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resultMessage, setResultMessage] = useState<string | null>(null);
@@ -335,6 +341,55 @@ export function ModelRouterDialog({
       setSelection(null);
       setAgentForm(null);
       setProviderForm(null);
+    }
+  }
+
+  /**
+   * 仅切换已有 Agent 头像（无其它未保存字段）时立即持久化并刷新能力快照，
+   * 避免用户点完头像直接关闭设置页或切换左侧列表导致头像丢失；
+   * 若已有其它未保存字段（如改人设/模型），留在草稿里随「保存 Agent」一起提交。
+   */
+  async function persistAvatarIfClean(nextAvatarId: string | undefined): Promise<void> {
+    setAgentForm((current) => current ? { ...current, avatarId: nextAvatarId } : current);
+    if (selection?.kind !== "agent" || !selectedAgent || !agentForm) return;
+    if (!sameAgentNonAvatarDraft(selectedAgent, agentForm)) return;
+    if (selectedAgent.avatarId === nextAvatarId) return;
+    setAvatarBusy(true);
+    setErrorMessage(null);
+    try {
+      const saved = await repository.updateAgent({
+        agentId: selectedAgent.id,
+        expectedConfigRevision: selectedAgent.configRevision,
+        avatarId: nextAvatarId ?? null,
+        displayName: selectedAgent.displayName,
+        persona: selectedAgent.persona,
+        reasoningEffort: selectedAgent.reasoningEffort ?? null,
+        model: selectedAgent.model,
+        mentionAlias: selectedAgent.mentionAlias,
+        enabled: selectedAgent.enabled,
+        permissionProfile: selectedAgent.permissionProfile,
+        executionRole: selectedAgent.executionRole,
+      });
+      await reload({ kind: "agent", id: saved.id });
+      setAgentForm((current) => current ? { ...current, avatarId: saved.avatarId } : agentDraft(saved));
+      setResultMessage(t("头像已更新。"));
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleUploadAvatar(file: File): Promise<void> {
+    setAvatarBusy(true);
+    setErrorMessage(null);
+    try {
+      const avatarId = await uploadCustomAvatar(file);
+      await persistAvatarIfClean(avatarId);
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setAvatarBusy(false);
     }
   }
 
@@ -615,6 +670,9 @@ export function ModelRouterDialog({
                       selectedAgent && !isSystemAgentDefinition(selectedAgent),
                     )}
                     removeConfirming={removeConfirming}
+                    avatarBusy={avatarBusy}
+                    onSelectAvatar={(avatarId) => void persistAvatarIfClean(avatarId)}
+                    onUploadAvatar={(file) => void handleUploadAvatar(file)}
                     onDraftChange={(patch) => setAgentForm((current) => current ? { ...current, ...patch } : current)}
                     onSave={() => void saveAgent()}
                     onTest={() => { setResultMessage(null); setErrorMessage(null); void diagnostics.test(); }}

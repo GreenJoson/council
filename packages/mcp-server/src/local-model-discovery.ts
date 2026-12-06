@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { IS_POSIX, terminateProcessTree } from "./process-utils.js";
+import { logger } from "./logger.js";
 import { ownWorkerChild } from "./service-worker.js";
 import type { CouncilConfig } from "./types.js";
 import type { AcpRuntimeDefinition } from "./acp-runtime-registry.js";
@@ -37,7 +38,32 @@ function values(list: unknown, key: string, configDefaultModel?: string, modelId
   });
 }
 
+/**
+ * CLI 冷启动、自动更新或与正在回复的 Agent 抢占配置文件时偶发失败；
+ * 除「不支持模型列表」外自动重试一次，并把诊断码写本地日志，便于下次定位。
+ */
 export async function listLocalModels(provider: ProviderProfile, config: CouncilConfig, acp?: AcpRuntimeDefinition): Promise<DiscoveredModel[]> {
+  try {
+    return await listLocalModelsOnce(provider, config, acp);
+  } catch (error) {
+    const code = diagnosticCodeOf(error);
+    logger.warn("model-discovery", `读取 ${provider.protocol} 模型列表失败：code=${code}，重试一次`);
+    if (code === "models_unsupported") throw error;
+    try {
+      return await listLocalModelsOnce(provider, config, acp);
+    } catch (retryError) {
+      logger.error("model-discovery", `读取 ${provider.protocol} 模型列表重试仍失败：code=${diagnosticCodeOf(retryError)}`);
+      throw retryError;
+    }
+  }
+}
+
+function diagnosticCodeOf(error: unknown): string {
+  if (error && typeof error === "object" && "diagnosticCode" in error && typeof error.diagnosticCode === "string") return error.diagnosticCode;
+  return error instanceof Error ? error.name : "unknown";
+}
+
+async function listLocalModelsOnce(provider: ProviderProfile, config: CouncilConfig, acp?: AcpRuntimeDefinition): Promise<DiscoveredModel[]> {
   const claude = provider.protocol === "claude-cli";
   const cwd = await mkdtemp(path.join(tmpdir(), "council-models-"));
   try {
@@ -68,7 +94,10 @@ export async function listLocalModels(provider: ProviderProfile, config: Council
       for (;;) {
         const line = await iterator.next();
         if (line.done) throw failure("provider_unavailable");
-        const frame = object(JSON.parse(line.value));
+        // CLI 偶尔向 stdout 打印更新提示等非 JSON 行；跳过而不是让整次发现失败。
+        let parsed: unknown;
+        try { parsed = JSON.parse(line.value); } catch { continue; }
+        const frame = object(parsed);
         if (claude) {
           const reply = object(frame.response);
           if (frame.type !== "control_response" || reply.request_id !== id) continue;

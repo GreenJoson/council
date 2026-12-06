@@ -3,7 +3,8 @@
  * @output 导出：CodexRuntime（讨论/委派 generate、可用性与生图探针 checkAvailability、生图 generateImages）、
  *         CodexAvailability/CodexImageCapability、生图输入输出类型、独立事件流/最终回复限额、脱敏失败分类（生图超时点名 COUNCIL_CODEX_IMAGE_TIMEOUT_MS、事件流静默超过 COUNCIL_CODEX_IMAGE_IDLE_TIMEOUT_MS 判定卡住，分别以诊断码 IMAGE_TIMEOUT_DIAGNOSTIC / IMAGE_STALLED_DIAGNOSTIC 与其它失败区分）
  * @pos    分离公开消息/过程事件与最终正文上限、讨论强制只读、显式委派才可写、生图走独立 workspace-write 沙箱的 Codex 运行边界；
- *         --ignore-user-config 之后只追加 Worker 团队 Lead 委派显式传入的 mcpServers（exec 与 resume 都带）
+ *         --ignore-user-config 之后只追加 Worker 团队 Lead 委派显式传入的 mcpServers（exec 与 resume 都带）；
+ *         讨论区引用的图片以逐个 `--image <绝对路径>` 附带（exec 与 resume 都支持）
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  * 早期会话和去重工具进度回调，不依赖保留输出窗口
@@ -74,6 +75,8 @@ export interface CodexRuntimeInput {
   permissionProfile?: AgentPermissionProfile;
   /** 仅 Worker 团队 Lead 委派传入；省略时不注入任何 MCP。 */
   mcpServers?: RuntimeMcpServers;
+  /** 随提示词附带的本机图片绝对路径（讨论区 council-asset 引用解析而来）；exec 与 exec resume 都用 `--image`。 */
+  imagePaths?: readonly string[];
 }
 
 export interface CodexAvailability {
@@ -572,6 +575,12 @@ export class CodexRuntime {
       if (input.reasoningEffort) args.push("--config", `model_reasoning_effort=${JSON.stringify(input.reasoningEffort)}`);
       // 用户配置已整体跳过；团队 Lead 需要的 Council MCP 以 --config 覆盖逐项注入。
       args.push(...codexMcpConfigArgs(input.mcpServers));
+      // `codex exec -i` 附带首轮图片、`codex exec resume -i` 附带续轮图片（Codex CLI 0.173 两者均支持）。
+      // 每张图单独一个 --image，且紧跟其后的是旗标，避免多值参数吞掉后续位置参数。
+      for (const imagePath of input.imagePaths ?? []) {
+        if (!path.isAbsolute(imagePath)) throw new Error("Codex 附图路径必须是绝对路径。");
+        args.push("--image", imagePath);
+      }
       args.push(
         "--skip-git-repo-check",
         "--json",

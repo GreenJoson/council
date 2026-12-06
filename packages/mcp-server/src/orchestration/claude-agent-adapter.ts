@@ -1,6 +1,6 @@
 /**
- * @input  依赖：公开 Council 上下文、纯 ClaudeRuntime、统一 RuntimeEvent、Agent AbortSignal 与派活尾块协议说明
- * @output 导出：不写数据库、复用议题 session、发出公开文本事件并脱敏失败的适配器
+ * @input  依赖：公开 Council 上下文、纯 ClaudeRuntime、提示词图片解析器、统一 RuntimeEvent、Agent AbortSignal 与派活尾块协议说明
+ * @output 导出：不写数据库、复用议题 session、随提示词附带引用图片、发出公开文本事件并脱敏失败的适配器
  * @pos    编排 AgentAdapter 与 Claude Code `-p --resume` 逻辑持久会话之间的安全流式桥梁
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -19,11 +19,14 @@ import { logger } from "../logger.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "../pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "../project-path.js";
 import { buildAgentDiscussionPrompt } from "../discussion-context.js";
+import { invocationPromptTexts, preparePromptImages, type PromptImageResolver } from "../assets/prompt-image-attachments.js";
 export interface ClaudeAgentAdapterOptions {
   adapterId?: string;
   maxContextChars: number;
   model?: string;
   getModel?: () => string | undefined;
+  /** 解析提示词里的 council-asset 图片引用；缺省时引用只保留文字占位。 */
+  imageResolver?: PromptImageResolver;
 }
 
 function formatTrustedPrefix(input: AgentInvocation): string {
@@ -130,11 +133,15 @@ export class ClaudeAgentAdapter implements AgentAdapter {
       runtimeBindingId: input.runtimeBindingId,
     };
     try {
-      const prompt = buildPrompt(input, this.options.maxContextChars, options.runtimeEvents);
+      // Claude Code CLI 支持多模态：引用图片改写为「[图片 k]」占位，图片随 stream-json 输入附带。
+      const images = await preparePromptImages(
+        invocationPromptTexts(input), cwd, this.options.imageResolver, "claude-agent");
+      const prompt = buildPrompt(images.invocation(input, "attached"), this.options.maxContextChars, options.runtimeEvents);
       const model = this.options.getModel?.() ?? this.options.model;
       const response = await this.runtime.generate({
         prompt,
         cwd,
+        ...(images.images.length > 0 ? { images: images.images } : {}),
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         ...(model ? { model } : {}),
         signal: options.signal,

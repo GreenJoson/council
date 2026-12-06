@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   AtSign,
   Bot,
+  ImagePlus,
   KeyRound,
   LoaderCircle,
   Plus,
@@ -19,6 +20,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useRef } from "react";
+import { CUSTOM_AVATAR_ACCEPT, isCustomAvatarId } from "../data/custom-avatars";
 import type {
   AgentConnectionTest,
   ProviderModels,
@@ -81,6 +84,9 @@ interface AgentDefinitionEditorProps extends CommonEditorProps {
   isAdding: boolean;
   identityLocked: boolean;
   removable: boolean;
+  avatarBusy?: boolean;
+  onSelectAvatar?: (avatarId: string | undefined) => void;
+  onUploadAvatar?: (file: File) => void;
   onDraftChange: (patch: Partial<AgentDefinitionDraft>) => void;
   onSave: () => void;
   onTest: () => void;
@@ -178,6 +184,9 @@ export function AgentDefinitionEditor({
   identityLocked,
   removable,
   removeConfirming,
+  avatarBusy = false,
+  onSelectAvatar,
+  onUploadAvatar,
   onDraftChange,
   onSave,
   onTest,
@@ -187,7 +196,11 @@ export function AgentDefinitionEditor({
   onRemove,
 }: AgentDefinitionEditorProps) {
   const { t } = useI18n();
-  const isBusy = busyAction !== null;
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+  // 刷新模型列表属于后台只读探测，不应锁死头像选择、名称编辑或保存按钮。
+  const isModelsLoading = busyAction === "models";
+  const isBusy = busyAction === "save" || busyAction === "test" || busyAction === "remove";
+  const hasCustomAvatar = isCustomAvatarId(draft.avatarId);
   const modelOptional = provider.protocol !== "openai-compatible";
   const supportsReasoningEffort = provider.protocol === "codex-cli";
   const persona = draft.persona ?? { profession: "", personality: "", allowed: "", forbidden: "", memories: [] };
@@ -236,18 +249,53 @@ export function AgentDefinitionEditor({
         onActiveChange={(enabled) => onDraftChange({ enabled })}
       />
       <div className="model-router-editor-fields">
-        <fieldset className="agent-avatar-picker" disabled={isBusy}>
+        <fieldset className="agent-avatar-picker" disabled={isBusy || avatarBusy}>
           <legend>{t("Agent 头像")}</legend>
           <div className="agent-avatar-options">
             {[["", "默认头像"] as const, ...agentAvatarOptions].map(([id, label]) => (
               <label key={id}>
                 <input type="radio" name="agent-avatar" value={id} checked={(draft.avatarId ?? "") === id}
-                  aria-label={t(label)} onChange={() => onDraftChange({ avatarId: id || undefined })} />
+                  aria-label={t(label)} onChange={() => (onSelectAvatar ? onSelectAvatar(id || undefined) : onDraftChange({ avatarId: id || undefined }))} />
                 <span title={t(label)}>
                   <AgentPortrait avatarId={id} size={27}><BrandGlyph brand={brand} size={23} /></AgentPortrait>
                 </span>
               </label>
             ))}
+            {hasCustomAvatar ? (
+              <label key={draft.avatarId}>
+                <input type="radio" name="agent-avatar" value={draft.avatarId} checked
+                  aria-label={t("自定义头像")} onChange={() => undefined} />
+                <span title={t("自定义头像")}>
+                  <AgentPortrait avatarId={draft.avatarId} size={27}><BrandGlyph brand={brand} size={23} /></AgentPortrait>
+                </span>
+              </label>
+            ) : null}
+            {onUploadAvatar ? (
+              <>
+                <input
+                  ref={avatarFileInputRef}
+                  className="sr-only"
+                  type="file"
+                  accept={CUSTOM_AVATAR_ACCEPT}
+                  aria-label={t("选择自定义头像图片")}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) onUploadAvatar(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="agent-avatar-upload-btn"
+                  disabled={isBusy || avatarBusy}
+                  aria-label={t("上传自定义头像")}
+                  title={t("上传自定义头像")}
+                  onClick={() => avatarFileInputRef.current?.click()}
+                >
+                  {avatarBusy ? <LoaderCircle className="spinner" size={16} /> : <ImagePlus size={17} />}
+                </button>
+              </>
+            ) : null}
           </div>
         </fieldset>
         <div className="model-router-field-grid">
@@ -286,15 +334,16 @@ export function AgentDefinitionEditor({
                 <option value={draft.model} disabled>{modelLabel(draft.model)} · {t("列表已更新")}</option>}
               {modelCandidates.map(model => <option key={model} value={model} title={modelEntries.get(model)?.description}>{modelLabel(model)}</option>)}
             </select>
-            {onRefreshModels && <button type="button" className="secondary-button compact-button" disabled={isBusy} onClick={onRefreshModels}>
-              {busyAction === "models" && <LoaderCircle className="spinner" size={14} />}
-              {busyAction === "models" ? t("正在获取模型") : t("刷新模型列表")}
+            {onRefreshModels && <button type="button" className="secondary-button compact-button" disabled={isBusy || isModelsLoading} onClick={onRefreshModels}>
+              {isModelsLoading && <LoaderCircle className="spinner" size={14} />}
+              {isModelsLoading ? t("正在获取模型") : t("刷新模型列表")}
             </button>}
           </div>
           <div className="model-discovery-result" role="status">
             {modelEntries.get(draft.model)?.description && <small>{modelEntries.get(draft.model)?.description}</small>}
             {modelDiscovery && <small>{t(modelDiscovery.status === "available"
             ? "当前连接返回 {count} 个模型" : modelDiscovery.message, { count: modelDiscovery.models.length })}</small>}
+            {modelDiscovery?.stale && <small>{t("已沿用上次获取的模型列表，可再次刷新。")}</small>}
             {modelDiscovery?.source === "catalog" && modelCandidates.length > 0 && <small>{t("显示内置目录候选，账号权限待验证。")}</small>}
           </div>
         </div>
@@ -409,7 +458,7 @@ export function AgentDefinitionEditor({
       </div>
       {!isAdding ? <p className="model-diagnostic-note">{t("测试会调用所选模型，可能产生费用；CLI 只读检查使用临时文件。")}</p> : null}
       {diagnosticError ? <p className="model-diagnostics" role="alert">{t(diagnosticError)}</p> : null}
-      {diagnosticResult ? <ModelRouterDiagnostics result={diagnosticResult} /> : null}
+      {diagnosticResult ? <ModelRouterDiagnostics result={diagnosticResult} modelLabel={modelLabel} /> : null}
       {removeConfirming ? (
         <RemoveConfirm
           label={agent?.displayName ?? draft.displayName}

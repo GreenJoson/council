@@ -7,9 +7,10 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import type {
-  BrandSourceKind,
-  ProviderProtocol,
+import {
+  PROVIDER_CATALOG,
+  type BrandSourceKind,
+  type ProviderProtocol,
 } from "./provider-catalog.js";
 import type {
   AgentExecutionRole,
@@ -208,9 +209,43 @@ export class ModelRouterStore {
       if (tables.length !== 3) {
         throw new Error("Council SQLite 尚未由 Node 迁移器创建模型路由表。");
       }
+      this.#syncMissingCatalogBrands();
     } catch (error) {
       this.#database.close();
       throw error;
+    }
+  }
+
+  /**
+   * 补齐旧库缺少的新增内置品牌（例如后加入目录的 brand-gemini，供 Google Antigravity / Gemini CLI 使用）。
+   * 已齐全时只读不写；缺失时幂等 INSERT OR IGNORE，不触碰已有记录也不需要抬升 schema 版本。
+   */
+  #syncMissingCatalogBrands(): void {
+    const existing = new Set(
+      (this.#database.prepare("SELECT id FROM brand_assets").all() as unknown as Array<{ id?: unknown }>)
+        .map((row) => (typeof row.id === "string" ? row.id : "")),
+    );
+    const missing = PROVIDER_CATALOG.brands.filter((brand) => !existing.has(brand.id));
+    if (missing.length === 0) return;
+    const now = new Date().toISOString();
+    const insert = this.#database.prepare(`
+      INSERT OR IGNORE INTO brand_assets (
+        id, slug, display_name, glyph_id, color_token,
+        source_kind, source_label, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+    `);
+    for (const brand of missing) {
+      insert.run(
+        brand.id,
+        brand.slug,
+        brand.displayName,
+        brand.glyphId,
+        brand.colorToken,
+        brand.sourceKind,
+        brand.sourceLabel,
+        now,
+        now,
+      );
     }
   }
 

@@ -26,6 +26,7 @@ import type {
   OrchestrationSnapshot,
   WorkItemDelegation,
 } from "../../types/orchestration";
+import type { PipelineSummary } from "../../types/pipelines";
 import { pendingDecisions, summarizeDecisionPackage } from "../../data/decision-package";
 import { summarizeWorkItemProgress } from "../../data/work-item-tree";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -90,6 +91,9 @@ export interface DiscussionPanelProps {
   onOpenPipelineCreate?: (draft: string) => void;
   /** 消息派活卡「按此起流水线」：由壳层调服务端并跳到流水线页 */
   onDispatchPipeline?: (topicId: string, messageId: string) => Promise<void>;
+  /** 按源消息 ID 索引的已启动（未取消）流水线，用于在讨论区标明「已启动流水线」 */
+  dispatchedPipelinesByMessage?: ReadonlyMap<string, PipelineSummary>;
+  onOpenPipeline?: (pipelineId: string) => void;
 }
 
 type DiscussionTab = "discussion" | "decision" | "tasks" | "workflow" | "metadata";
@@ -150,6 +154,8 @@ export function DiscussionPanel({
   onOpenTaskCreate,
   onOpenPipelineCreate,
   onDispatchPipeline,
+  dispatchedPipelinesByMessage,
+  onOpenPipeline,
 }: DiscussionPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<DiscussionTab>("discussion");
@@ -558,6 +564,8 @@ export function DiscussionPanel({
                       elementId={messageElementId(message.id)}
                       onQuote={handleQuote}
                       onDispatchPipeline={onDispatchPipeline ? () => onDispatchPipeline(topic.id, message.id) : undefined}
+                      launchedPipeline={dispatchedPipelinesByMessage?.get(message.id)}
+                      onOpenPipeline={onOpenPipeline}
                     />
                   ))
                 ) : (

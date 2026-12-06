@@ -1,9 +1,11 @@
 /**
- * @input  依赖：公开 prompt、Claude Code CLI stream-json、共享进程工具与可选 AbortSignal
- * @output 导出：ClaudeRuntime 增量生成、结构化失败/进度、分阶段回合预算、独立输出限额与可用性检查
+ * @input  依赖：公开 prompt、可选随提示词附带的本机图片、Claude Code CLI stream-json、共享进程工具与可选 AbortSignal
+ * @output 导出：ClaudeRuntime 增量生成（返回模型取 result.model → system/init.model → result.modelUsage 首键）、
+ *         结构化失败/进度、分阶段回合预算、独立输出限额与可用性检查
  * @pos    无数据库副作用且只转发公开 text_delta 的 Claude Code 子进程运行边界；讨论默认强制只读，
  *         生成时强制清空 MCP 配置，使被召唤 Agent 无法取得 Council 写工具或递归召唤自身；
- *         唯一例外是 Worker 团队 Lead 委派显式传入的 mcpServers（--strict-mcp-config 仍在，只放行这些服务的工具）
+ *         唯一例外是 Worker 团队 Lead 委派显式传入的 mcpServers（--strict-mcp-config 仍在，只放行这些服务的工具）；
+ *         有图片时 stdin 改为 `--input-format stream-json` 的单条 user 消息（文本 + base64 图片块），无图片时保持纯文本
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  * 分阶段回合预算、结构化失败和早期会话/白名单进度回调
@@ -26,6 +28,8 @@ import {
 } from "./runtime-stream.js";
 import type { ClaudeResponse, CouncilConfig } from "./types.js";
 import type { AgentPermissionProfile } from "./agent-execution-policy.js";
+import { readPromptImageBase64, type PromptImage } from "./assets/prompt-image-attachments.js";
+import { observedModel } from "./model-diagnostics.js";
 
 type ClaudeRuntimeConfig = Pick<
   CouncilConfig,
@@ -87,6 +91,11 @@ export interface ClaudeRuntimeInput {
   permissionProfile?: AgentPermissionProfile;
   /** 仅 Worker 团队 Lead 委派传入；省略时保持「无 MCP」隔离。 */
   mcpServers?: RuntimeMcpServers;
+  /**
+   * 随提示词附带的图片（讨论区 council-asset 引用解析而来）。非空时改用 `--input-format stream-json`，
+   * 把文本与 base64 图片放进同一条 user 消息；为空时保持纯文本 stdin，不改变现有调用形状。
+   */
+  images?: readonly Pick<PromptImage, "mime" | "absolutePath">[];
 }
 
 export interface ClaudeAvailability {
@@ -126,6 +135,7 @@ interface ClaudeJsonResult {
   permission_denials?: unknown;
   loggedIn?: unknown;
   authMethod?: unknown;
+  modelUsage?: unknown;
 }
 
 const ABORT_MESSAGE = "Claude Code 调用已取消。";
@@ -220,7 +230,7 @@ function classifyFailure(value: unknown): ClaudeRuntimeError {
   return new ClaudeRuntimeError(failure.message, failure.retryable, failure.diagnosticCode);
 }
 
-function parseClaudeOutput(stdout: string, finalResult?: ClaudeJsonResult): ClaudeResponse {
+function parseClaudeOutput(stdout: string, finalResult?: ClaudeJsonResult, streamModel?: string): ClaudeResponse {
   const parsed = finalResult ?? parseJsonObject(stdout);
   if (!parsed) {
     const content = stdout.trim();
@@ -241,12 +251,32 @@ function parseClaudeOutput(stdout: string, finalResult?: ClaudeJsonResult): Clau
     typeof rawSessionId === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(rawSessionId)
       ? rawSessionId
       : undefined;
-  const model = typeof parsed.model === "string" ? parsed.model : undefined;
+  // stream-json 的 result 事件不带 model；依次回落到 system/init 声明的模型与 result.modelUsage 的首个键。
+  const usageModel = isRecord(parsed.modelUsage) ? Object.keys(parsed.modelUsage)[0] : undefined;
+  const model = observedModel(parsed.model) ?? observedModel(streamModel) ?? observedModel(usageModel);
   return {
     content,
     ...(sessionId ? { sessionId } : {}),
     ...(model ? { model } : {}),
   };
+}
+
+/**
+ * `--input-format stream-json` 的单条 user 消息：文本在前、图片按序号在后，与提示词里「[图片 k]」占位一一对应。
+ * 图片字节只写进子进程 stdin，不进入日志或任何公开事件。
+ */
+async function buildStreamJsonInput(
+  prompt: string,
+  images: readonly Pick<PromptImage, "mime" | "absolutePath">[],
+): Promise<string> {
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
+  for (const image of images) {
+    content.push({
+      type: "image",
+      source: { type: "base64", media_type: image.mime, data: await readPromptImageBase64(image) },
+    });
+  }
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
 function normalizeSessionId(sessionId: string | undefined): string | undefined {
@@ -375,8 +405,12 @@ export class ClaudeRuntime {
     const turnLimit = input.purpose === "execution" ? this.config.claudeExecutionMaxTurns
       : input.purpose === "review" ? this.config.claudeReviewMaxTurns : this.config.claudeMaxTurns;
     const progress = new NativeRuntimeProgressTracker("claude", input.onProgress, turnLimit);
+    const images = input.images ?? [];
     const args = [
       "--print",
+      // 有图片时 stdin 改为一条 stream-json user 消息（文本 + base64 图片块）；stdin 关闭即结束本轮，
+      // 与 --resume / --max-turns / 权限参数正交，已用 Claude Code 2.1.x 实测。
+      ...(images.length > 0 ? ["--input-format", "stream-json"] : []),
       "--output-format",
       "stream-json",
       // 没有预览/活动监听的代码委派只需完整事件，避免逐字分片重复放大传输量。
@@ -392,18 +426,23 @@ export class ClaudeRuntime {
       ...(sessionId ? ["--resume", sessionId] : []),
     ];
     let finalResult: ClaudeJsonResult | undefined;
+    let streamModel: string | undefined;
     // 最终结果单独提取，不依赖可能截断 JSON 行的 stdout 首尾窗口。
     const decoder = new JsonLineDecoder((value) => {
       if (isRecord(value) && value.type === "result") finalResult = value;
+      if (isRecord(value) && value.type === "system" && value.subtype === "init" && typeof value.model === "string") {
+        streamModel = value.model;
+      }
       if (isRecord(value) && value.type === "system" && value.subtype === "compact_boundary") input.onCompaction?.();
       progress.observe(value);
       input.onActivity?.();
       if (input.onTextEvent) observeClaudeStreamEvent(value, input.onTextEvent);
     });
     try {
+      const stdin = images.length > 0 ? await buildStreamJsonInput(input.prompt, images) : input.prompt;
       const result = await this.#run(
         args,
-        input.prompt,
+        stdin,
         input.cwd,
         input.signal,
         (chunk) => decoder.push(chunk),
@@ -429,7 +468,7 @@ export class ClaudeRuntime {
           firstStderrLine(result.stderr),
         );
       }
-      const response = parseClaudeOutput(result.stdout, finalResult);
+      const response = parseClaudeOutput(result.stdout, finalResult, streamModel);
       if (response.content.length > this.config.maxOutputChars) {
         throw new ClaudeRuntimeError(
           `Claude Code 最终回复超过 ${this.config.maxOutputChars} 字符，请缩短交付摘要或调整 COUNCIL_MAX_OUTPUT_CHARS。`,

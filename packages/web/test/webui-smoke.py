@@ -556,13 +556,13 @@ TINY_PNG = base64.b64decode(
 
 
 def verify_composer_image_attachment(page) -> None:
-    """编辑器「引用图片」：mock 上传 → 正文插入 council-asset: 引用 → 发布后内嵌渲染。"""
+    """编辑器「引用图片」：mock 上传 → 卡片顶部显示缩略图（文本框不暴露原始协议串）→ 发布后内嵌渲染。"""
     page.get_by_label("选择要引用的图片").set_input_files(
         {"name": "settlement-empty-state.png", "mimeType": "image/png", "buffer": TINY_PNG}
     )
-    page.wait_for_function(
-        "() => (document.querySelector('textarea[placeholder^=\"写下公开结论\"]')?.value ?? '').includes('council-asset:asset_mock_upload_')"
-    )
+    attachment = page.locator(".composer-attachment[data-asset-id^='asset_mock_upload_']").first
+    attachment.wait_for()
+    assert "council-asset:" not in page.get_by_placeholder("写下公开结论、证据或回应…").input_value()
     page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     image = page.locator("img.markdown-image[alt='settlement-empty-state']")

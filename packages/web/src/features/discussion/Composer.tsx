@@ -9,7 +9,8 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { AgentPortrait, agentAvatarOptions } from "../../components/AgentPortrait";
+import { AgentPortrait } from "../../components/AgentPortrait";
+import { BrandGlyph } from "../../components/BrandGlyph";
 import {
   ArrowUp,
   Bot,
@@ -40,6 +41,7 @@ import {
   hasMentionAttempt,
   parseMentions,
 } from "../../data/mention-parser";
+import { COUNCIL_ASSET_SCHEME } from "../../data/markdown-images";
 import { listTopicProjectFiles, type ProjectFileCandidate } from "../../data/project-files";
 import type { MessageKind, SyncState } from "../../types/council";
 import type { OrchestrationAdapter, OrchestrationSnapshot } from "../../types/orchestration";
@@ -47,7 +49,11 @@ import {
   getCreateRunBlockedReason,
   getTopicAgentCallBlockedReason,
 } from "./AutoRoundsPanel";
-import { COMPOSER_IMAGE_ACCEPT, useComposerImages } from "./use-composer-images";
+import {
+  COMPOSER_IMAGE_ACCEPT,
+  type ComposerImageAttachment,
+  useComposerImages,
+} from "./use-composer-images";
 
 /** 引用回复种子：text 是待插入的引用文本，nonce 保证连续引用同一条消息也能重新触发插入 */
 export interface QuoteSeed {
@@ -102,6 +108,7 @@ export interface ComposerProps {
 
 export interface ComposerDraftFields {
   content: string;
+  attachments: ComposerImageAttachment[];
   isCommitEditorOpen: boolean;
   commitDrafts: CommitAssociationDraft[];
 }
@@ -112,6 +119,7 @@ export interface TopicComposerDraft extends ComposerDraftFields {
 
 const EMPTY_DRAFT_FIELDS: ComposerDraftFields = {
   content: "",
+  attachments: [],
   isCommitEditorOpen: false,
   commitDrafts: [],
 };
@@ -148,6 +156,22 @@ export class ComposerDraftSession {
     return this.#fields;
   }
 
+  addAttachment(attachment: ComposerImageAttachment): ComposerDraftFields {
+    this.#generation += 1;
+    const deduped = this.#fields.attachments.filter((item) => item.assetId !== attachment.assetId);
+    this.#fields = { ...this.#fields, attachments: [...deduped, attachment] };
+    return this.#fields;
+  }
+
+  removeAttachment(assetId: string): ComposerDraftFields {
+    this.#generation += 1;
+    this.#fields = {
+      ...this.#fields,
+      attachments: this.#fields.attachments.filter((item) => item.assetId !== assetId),
+    };
+    return this.#fields;
+  }
+
   editCommitState(
     updater: (current: Pick<ComposerDraftFields, "isCommitEditorOpen" | "commitDrafts">) => Pick<ComposerDraftFields, "isCommitEditorOpen" | "commitDrafts">,
   ): ComposerDraftFields {
@@ -174,6 +198,7 @@ export class ComposerDraftSession {
     this.#fields = restored
       ? {
           content: restored.content,
+          attachments: restored.attachments,
           isCommitEditorOpen: restored.isCommitEditorOpen,
           commitDrafts: restored.commitDrafts,
         }
@@ -324,25 +349,14 @@ function writeStoredRecentBotIds(ids: readonly string[]): void {
   }
 }
 
-function fallbackAvatarIdFor(seed: string): string {
-  if (agentAvatarOptions.length === 0) return "robot";
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
-  }
-  const index = Math.abs(hash) % agentAvatarOptions.length;
-  return agentAvatarOptions[index]?.[0] ?? "robot";
-}
-
 function MentionBotAvatar({ adapter }: { adapter: OrchestrationAdapter }) {
-  const fallbackId = fallbackAvatarIdFor(adapter.id);
   return (
     <span className="mention-bot-avatar">
       <AgentPortrait identity={adapter.id} size={28}>
         <AgentPortrait identity={adapter.actorId} size={28}>
-          <AgentPortrait avatarId={fallbackId} size={28}>
-            {adapter.label.slice(0, 2).toUpperCase()}
-          </AgentPortrait>
+          {adapter.brand
+            ? <BrandGlyph brand={adapter.brand} size={18} />
+            : adapter.label.slice(0, 2).toUpperCase()}
         </AgentPortrait>
       </AgentPortrait>
     </span>
@@ -377,7 +391,7 @@ export function Composer({
   draftSessionRef.current ??= new ComposerDraftSession(topicId);
   const draftSession = draftSessionRef.current;
   const [draft, setDraft] = useState<ComposerDraftFields>(() => draftSession.fields);
-  const { content, isCommitEditorOpen, commitDrafts } = draft;
+  const { content, attachments, isCommitEditorOpen, commitDrafts } = draft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const caretFrameRef = useRef<number | null>(null);
@@ -528,7 +542,16 @@ export function Composer({
     activeNode?.scrollIntoView?.({ block: "nearest" });
   }, [isMentionMenuOpen, activeMentionIndex]);
 
-  const explicitMention = useMemo(() => parseMentions(content, mentionAdapters), [content, mentionAdapters]);
+  const attachmentMarkdown = useMemo(
+    () => attachments.map((att) => `![${att.label}](${COUNCIL_ASSET_SCHEME}${att.assetId})`).join("\n"),
+    [attachments],
+  );
+  const composedContent = useMemo(
+    () => [content.trim(), attachmentMarkdown].filter(Boolean).join("\n\n"),
+    [content, attachmentMarkdown],
+  );
+
+  const explicitMention = useMemo(() => parseMentions(composedContent, mentionAdapters), [composedContent, mentionAdapters]);
   const hasAttempt = useMemo(() => hasMentionAttempt(content), [content]);
   const members = orchestration?.activeTopicId === topicId ? orchestration.discussionGroup?.filter((row) => row.member) : [];
 
@@ -536,11 +559,11 @@ export function Composer({
     if (explicitMention) {
       return explicitMention;
     }
-    if (allowAgentCalls && content.trim() && members?.length && !hasAttempt) {
-      return { adapterIds: members.map((row) => row.agentId), instruction: content.trim() };
+    if (allowAgentCalls && composedContent && members?.length && !hasAttempt) {
+      return { adapterIds: members.map((row) => row.agentId), instruction: composedContent };
     }
     return null;
-  }, [explicitMention, content, allowAgentCalls, members, hasAttempt]);
+  }, [explicitMention, composedContent, allowAgentCalls, members, hasAttempt]);
 
   const missingMember = Boolean(
     mention?.adapterIds.some((id) => !mentionAdapters.some((adapter) => adapter.id === id)),
@@ -599,7 +622,7 @@ export function Composer({
   const commitAssociationError = validateCommitAssociationDrafts(commitDrafts);
   const hasCommitAssociations = commitTargets.length > 0 && !commitAssociationError;
   const hasCurrentProjectDraft = commitDrafts.some((item) => item.repository.trim() === ".");
-  const canPublish = (content.trim().length > 0 || hasCommitAssociations)
+  const canPublish = (composedContent.length > 0 || hasCommitAssociations)
     && !isPublishing
     && mentionStatus.kind !== "blocked"
     && !commitAssociationError;
@@ -640,28 +663,19 @@ export function Composer({
     })));
   }
 
-  /** 在光标处插入独立一行的片段（图片引用）；用函数式更新，上传期间用户继续输入也不会被覆盖。 */
-  function insertAtCursor(snippet: string): void {
-    const textarea = textareaRef.current;
-    let nextCursor = 0;
-    setDraft(draftSession.editContent((current) => {
-      const start = Math.min(textarea?.selectionStart ?? current.length, current.length);
-      const end = Math.min(Math.max(textarea?.selectionEnd ?? start, start), current.length);
-      const before = current.slice(0, start);
-      const after = current.slice(end);
-      const prefix = before && !before.endsWith("\n") ? "\n" : "";
-      const suffix = after && !after.startsWith("\n") ? "\n" : "";
-      const inserted = `${prefix}${snippet}${suffix}`;
-      nextCursor = before.length + inserted.length;
-      return `${before}${inserted}${after}`;
-    }));
+  /** 图片入库后以缩略图形式挂到当前草稿，不再往输入框里插入原始 `![...](council-asset:...)` 协议串。 */
+  function attachImage(attachment: ComposerImageAttachment): void {
+    setDraft(draftSession.addAttachment(attachment));
     requestAnimationFrame(() => {
-      textarea?.focus();
-      textarea?.setSelectionRange(nextCursor, nextCursor);
+      textareaRef.current?.focus();
     });
   }
 
-  const images = useComposerImages({ onInsert: insertAtCursor });
+  function removeImage(assetId: string): void {
+    setDraft(draftSession.removeAttachment(assetId));
+  }
+
+  const images = useComposerImages({ onAttach: attachImage });
 
   function syncMentionTrigger(value: string, cursor: number): void {
     const active = findActiveMentionQuery(value, cursor);
@@ -795,7 +809,6 @@ export function Composer({
       return;
     }
     const submitToken = draftSession.beginSubmit();
-    const trimmed = content.trim();
     const mentionPayload: MentionPublishRequest | undefined =
       mentionStatus.kind === "ready" && mention
         ? { adapterIds: mention.adapterIds, instruction: mention.instruction }
@@ -804,8 +817,8 @@ export function Composer({
       recordRecentBots(mentionPayload.adapterIds);
     }
     const publishedContent = hasCommitAssociations
-      ? buildCommitAssociationContent(trimmed, commitTargets, t("补充本次修复对应的提交记录。"))
-      : trimmed;
+      ? buildCommitAssociationContent(composedContent, commitTargets, t("补充本次修复对应的提交记录。"))
+      : composedContent;
     const published = await onPublish(
       "note",
       publishedContent,
@@ -837,6 +850,38 @@ export function Composer({
   return (
     <form className="composer" onSubmit={(event) => void handleSubmit(event)}>
       <div className="composer-card composer-editor-shell">
+        {attachments.length > 0 ? (
+          <div className="composer-attachments" aria-label={t("待发布图片")}>
+            {attachments.map((attachment) => (
+              <div
+                key={attachment.assetId}
+                className="composer-attachment"
+                data-asset-id={attachment.assetId}
+                title={attachment.label}
+              >
+                {attachment.previewUrl ? (
+                  <img
+                    className="composer-attachment-thumb"
+                    src={attachment.previewUrl}
+                    alt={attachment.label}
+                    draggable={false}
+                  />
+                ) : (
+                  <span className="composer-attachment-fallback">{attachment.label}</span>
+                )}
+                <button
+                  type="button"
+                  className="composer-attachment-remove"
+                  aria-label={t("移除图片")}
+                  title={t("移除图片")}
+                  onClick={() => removeImage(attachment.assetId)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <label className="composer-editor">
           <span className="sr-only">{t("公开回复内容")}</span>
           <textarea

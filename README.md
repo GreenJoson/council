@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.16.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.16.2**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.16.2 — 2026-12-07
+
+Image attachments in the discussion composer now render as removable thumbnails inside the card instead of inserting raw `council-asset:` strings, and mentioned bots receive the real images across Claude CLI, Codex CLI, OpenAI-compatible vision models (with automatic text-only fallback), and image-capable ACP agents. Added custom Agent avatar upload (auto-cropped to 256×256), fixed avatar picker locking during model refresh, immediate persistence on avatar switch, and avatar preservation for historical deleted agents. Backfilled newly added catalog brands (such as `brand-gemini` for Google Antigravity / Gemini CLI) on existing databases, hardened local model discovery with retry and stale-list retention, displayed readable model labels and observed Claude models in diagnostics, and marked already-launched pipeline dispatch cards as started with a direct link to the pipeline.
 
 ### 0.16.1 — 2026-12-05
 

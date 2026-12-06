@@ -1,6 +1,6 @@
 /**
- * @input  依赖：OpenAI-compatible Chat Completions、消息、只读工具定义与 AbortSignal
- * @output 导出：有界 ModelClient、模型发现/返回模型标识、公开文本增量、Tool Call 与脱敏 HTTP 诊断
+ * @input  依赖：OpenAI-compatible Chat Completions、消息（user 消息可带 base64 图片段）、只读工具定义与 AbortSignal
+ * @output 导出：有界 ModelClient、模型发现/返回模型标识、公开文本增量、Tool Call、`image_url` data URL 多模态段与脱敏 HTTP 诊断
  * @pos    Provider 通信层；不访问项目文件、不执行工具、不管理 Council 状态
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -27,8 +27,14 @@ export interface ModelToolCall {
   arguments: string;
 }
 
+/** 多模态图片段：只在首条 user 消息里出现，序列化为 OpenAI `image_url` data URL。 */
+export interface ModelImage {
+  mime: string;
+  base64: string;
+}
+
 export type ModelMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string; images?: readonly ModelImage[] }
   | { role: "assistant"; content: string; toolCalls?: ModelToolCall[] }
   | { role: "tool"; content: string; toolCallId: string };
 
@@ -193,6 +199,19 @@ function apiMessages(messages: readonly ModelMessage[]): Array<Record<string, un
         role: "tool",
         tool_call_id: message.toolCallId,
         content: message.content,
+      };
+    }
+    if (message.role === "user" && message.images && message.images.length > 0) {
+      // 只有带图时才改用内容段数组；无图请求保持字符串 content，兼容不认识数组形态的 Provider。
+      return {
+        role: "user",
+        content: [
+          { type: "text", text: message.content },
+          ...message.images.map((image) => ({
+            type: "image_url",
+            image_url: { url: `data:${image.mime};base64,${image.base64}` },
+          })),
+        ],
       };
     }
     return { role: message.role, content: message.content };

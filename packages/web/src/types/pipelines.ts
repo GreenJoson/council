@@ -115,6 +115,8 @@ export interface PipelineSummary {
   /** 父任务状态（由子任务派生）。 */
   taskStatus: WorkItemStatus;
   cancelled: boolean;
+  /** 从讨论消息派活卡启动时对应的源消息 ID。 */
+  sourceMessageId?: string;
   updatedAt: string;
   version: number;
 }

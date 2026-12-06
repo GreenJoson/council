@@ -161,4 +161,6 @@ export interface ProviderModels {
   checkedAt: string;
   code?: string;
   message: string;
+  /** 前端：本次刷新失败，列表沿用本会话上次成功的结果。 */
+  stale?: boolean;
 }

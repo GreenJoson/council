@@ -6,13 +6,16 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import type { Express } from "express";
+import express, { type Express } from "express";
+import path from "node:path";
+import { CustomAvatarError, CustomAvatarStore } from "../../custom-avatars.js";
 import { ModelRouterPublicError } from "../../model-router-service.js";
-import { HttpError, sendSuccess } from "../responses.js";
+import { HttpError, sendInlineBytes, sendSuccess } from "../responses.js";
 import {
   agentParamsSchema,
   createAgentBodySchema,
   createProviderBodySchema,
+  customAvatarParamsSchema,
   emptyActionBodySchema,
   providerParamsSchema,
   updateAgentBodySchema,
@@ -22,6 +25,39 @@ import { parse, rethrowModelRouterError, type HttpRouteContext } from "./context
 
 export function registerSettingsRoutes(app: Express, context: HttpRouteContext): void {
   const { config, orchestration } = context;
+  const customAvatars = new CustomAvatarStore(path.dirname(config.databasePath));
+
+  // 上传自定义 Agent 头像：原始位图字节（PNG/JPEG/WebP/GIF），落盘后返回不可变 custom:<uuid>。
+  app.post(
+    "/api/v1/settings/avatars",
+    express.raw({ type: () => true, limit: customAvatars.maxBytes }),
+    async (request, response) => {
+      const bytes: unknown = request.body;
+      if (!Buffer.isBuffer(bytes) || bytes.byteLength === 0) {
+        throw new HttpError(400, "头像图片不能为空。");
+      }
+      try {
+        const saved = await customAvatars.save(bytes);
+        sendSuccess(response, saved, "自定义头像已上传。", 201);
+      } catch (error) {
+        if (error instanceof CustomAvatarError) {
+          throw new HttpError(error.status, error.message);
+        }
+        throw error;
+      }
+    },
+  );
+
+  // 读取自定义 Agent 头像：UUID 不可变，可长期缓存。
+  app.get("/api/v1/settings/avatars/:avatarId", async (request, response) => {
+    const { avatarId } = parse(customAvatarParamsSchema, request.params);
+    const loaded = await customAvatars.read(avatarId);
+    if (!loaded) {
+      throw new HttpError(404, "自定义头像不存在。");
+    }
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    sendInlineBytes(response, loaded);
+  });
 
   app.get("/api/v1/orchestration/capabilities", async (_request, response) => {
     sendSuccess(

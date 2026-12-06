@@ -339,16 +339,15 @@ with sync_playwright() as playwright:
         for link in linked["links"]
     ), linked["links"]
 
-    # 编辑器「引用图片」：浏览器端经隐藏文件输入上传，正文插入 council-asset: 引用，发布后内嵌渲染并挂到新消息。
+    # 编辑器「引用图片」：浏览器端经隐藏文件输入上传，卡片顶部显示缩略图（文本框不暴露 council-asset: 串），发布后内嵌渲染并挂到新消息。
     page.get_by_label("选择要引用的图片").set_input_files(
         {"name": "composer-upload.png", "mimeType": "image/png", "buffer": tiny_png((30, 30, 200))}
     )
-    page.wait_for_function(
-        "() => /council-asset:asset_[A-Za-z0-9_-]+/.test(document.querySelector('textarea[placeholder^=\"写下公开结论\"]')?.value ?? '')"
-    )
-    composer_value = page.get_by_placeholder("写下公开结论、证据或回应…").input_value()
-    composer_asset_id = re.search(r"council-asset:(asset_[A-Za-z0-9_-]+)", composer_value).group(1)
-    assert composer_asset_id != uploaded["id"]
+    attachment = page.locator(".composer-attachment[data-asset-id]").first
+    attachment.wait_for()
+    composer_asset_id = attachment.get_attribute("data-asset-id")
+    assert composer_asset_id and composer_asset_id.startswith("asset_") and composer_asset_id != uploaded["id"]
+    assert "council-asset:" not in page.get_by_placeholder("写下公开结论、证据或回应…").input_value()
     page.get_by_role("button", name="发布", exact=True).click()
     page.get_by_text("回复已发布并同步", exact=True).wait_for()
     wait_for_image_loaded(page.locator("img.markdown-image[alt='composer-upload']"))

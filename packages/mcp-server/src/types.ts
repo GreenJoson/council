@@ -129,6 +129,10 @@ export interface AssetConfig {
   thumbnailMaxEdge: number;
   thumbnailCommand: string;
   thumbnailTimeoutMs: number;
+  /** 召唤 Bot 时随提示词附带的最近图片张数上限；0 表示只保留文字占位。 */
+  promptImageMaxCount: number;
+  /** 随提示词附带的单张图片字节上限，超出的图片只保留文字占位。 */
+  promptImageMaxBytes: number;
 }
 
 export interface McpCouncilConfig extends CouncilConfig {

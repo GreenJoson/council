@@ -16,6 +16,8 @@
 import { RuntimeAuditStore } from "./runtime-audit-store.js";
 import { collectCouncilEnv, DEFAULT_CODEX_IMAGE_MAX_OUTPUTS, loadAssetConfig } from "../config.js";
 import { AssetService } from "../assets/asset-service.js";
+import { AssetPromptImageResolver } from "../assets/prompt-image-attachments.js";
+import { CustomAvatarStore } from "../custom-avatars.js";
 import path from "node:path";
 import { WorkAttentionStore } from "./work-attention-store.js";
 import { randomUUID } from "node:crypto";
@@ -587,6 +589,8 @@ export function createProductionOrchestrationService(
     ? new MacOsKeychainSecretStore(councilConfig.keychainCommand)
     : new UnavailableSecretStore();
   const modelRouter = new ModelRouterService(routerStore, secretStore);
+  const customAvatars = new CustomAvatarStore(path.dirname(councilConfig.databasePath));
+  modelRouter.registerCustomAvatarValidator((avatarId) => customAvatars.exists(avatarId));
   const claudeRuntime = new ClaudeRuntime(councilConfig);
   const codexRuntime = new CodexRuntime(councilConfig);
   const acpRegistry = createProductionAcpRuntimeRegistry(councilConfig);
@@ -609,6 +613,11 @@ export function createProductionOrchestrationService(
     },
   }));
 
+  const assetConfig = councilConfig.assets ?? loadAssetConfig({}, path.dirname(councilConfig.databasePath));
+  // 供讨论召唤解析 council-asset 图片附件与 P3 流水线复用，由 PipelineService 随服务关闭。
+  const pipelineDatabase = new CouncilDatabase(councilConfig.databasePath, councilConfig.sqliteBusyTimeoutMs);
+  const promptImageResolver = new AssetPromptImageResolver(pipelineDatabase, assetConfig);
+
   const factory: EphemeralAgentFactory = (agent, provider) => {
     if (provider.protocol === "claude-cli") {
       return {
@@ -616,6 +625,7 @@ export function createProductionOrchestrationService(
           adapterId: agent.id,
           maxContextChars: councilConfig.maxContextChars,
           getModel: () => modelRouter.getAgent(agent.id)?.model || councilConfig.claudeModel,
+          imageResolver: promptImageResolver,
         }),
         // 与 Codex 同形：声明 image_input，P3 流水线 brief/review 阶段据此读取参考图与产物。
         checkAvailability: async () => {
@@ -638,6 +648,7 @@ export function createProductionOrchestrationService(
           maxContextChars: councilConfig.maxContextChars,
           getReasoningEffort: () => modelRouter.getAgent(agent.id)?.reasoningEffort,
           getModel: () => modelRouter.getAgent(agent.id)?.model || councilConfig.codexModel,
+          imageResolver: promptImageResolver,
         }),
         // 生图探针随可用性一起刷新：只有探针通过才声明 image_generate/image_input。
         checkAvailability: async () => {
@@ -669,6 +680,7 @@ export function createProductionOrchestrationService(
           grantedCapabilities,
           modelRouter,
           councilConfig.maxContextChars,
+          promptImageResolver,
         ),
         checkAvailability: async () => {
           const availability = await acpRuntime.checkAvailability(definition);
@@ -686,6 +698,7 @@ export function createProductionOrchestrationService(
         remoteAgentLoop,
         modelRouter,
         councilConfig.maxContextChars,
+        promptImageResolver,
       ),
       checkAvailability: async () => await modelRouter.isAgentReady(agent.id),
       limitationWhenUnavailable:
@@ -710,9 +723,8 @@ export function createProductionOrchestrationService(
     delegationManager,
   );
   service.attachCodexRuntime(codexRuntime);
-  // P3 流水线：独立数据库连接（schema 已由委派管理器的连接校验），一次性调用与委派都走本服务的转发，
+  // P3 流水线：复用上方独立数据库连接，一次性调用与委派都走本服务的转发，
   // 因而复用配置锁与生图执行者探针校验。
-  const pipelineDatabase = new CouncilDatabase(councilConfig.databasePath, councilConfig.sqliteBusyTimeoutMs);
   service.attachPipelines(new PipelineService({
     database: pipelineDatabase,
     agents: {
@@ -746,7 +758,7 @@ export function createProductionOrchestrationService(
     // 讨论消息派活时把项目里的参考图导入资产库；与资产路由同一份配置，测试夹具没有 assets 时按库目录回落。
     assets: new AssetService(
       pipelineDatabase,
-      councilConfig.assets ?? loadAssetConfig({}, path.dirname(councilConfig.databasePath)),
+      assetConfig,
     ),
   }));
   // P4 Worker 团队：独立数据库连接；Lead 委派经本服务转发（复用配置锁），Worker 子委派直接交委派管理器。

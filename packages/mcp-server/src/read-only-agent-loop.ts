@@ -1,6 +1,6 @@
 /**
  * @input  依赖：OpenAICompatibleModelClient、ReadOnlyToolHost、项目路径/授权仓库与 ToolLoop 配置
- * @output 导出：模型请求→共享批次预算→证据凭据压缩→强制收尾的有界 AgentLoop
+ * @output 导出：模型请求→共享批次预算→证据凭据压缩→强制收尾的有界 AgentLoop（首条 user 消息可附带图片）
  * @pos    Council-owned Runtime；模型只选择工具，实施阶段可显式提供隔离编辑工具，旧证据只保留定额摘录，发送上下文始终受 Council 预算控制
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import {
   OpenAICompatibleModelClient,
   OpenAICompatibleRuntimeError,
+  type ModelImage,
   type ModelMessage,
   type ModelToolCall,
 } from "./openai-compatible-model-client.js";
@@ -35,6 +36,8 @@ export interface ReadOnlyAgentLoopInput {
   model: string;
   apiKey: string;
   prompt: string;
+  /** 随首条 user 消息附带的图片（视觉模型可见）；不计入字符预算，不进日志。 */
+  images?: readonly ModelImage[];
   projectPath?: string;
   gitCommitTargets?: readonly GitCommitGrant[];
   signal?: AbortSignal;
@@ -244,7 +247,11 @@ export class ReadOnlyAgentLoop {
         )
       : undefined;
     const messages: ModelMessage[] = [
-      { role: "user", content: input.prompt },
+      {
+        role: "user",
+        content: input.prompt,
+        ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
+      },
     ];
     const evidenceBatches: SavedExcerpt[][] = [];
     const definitions = editRoot && host ? [...host.definitions, editDefinition] : host?.definitions;

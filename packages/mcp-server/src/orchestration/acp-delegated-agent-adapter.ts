@@ -32,6 +32,7 @@ import { logger } from "../logger.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "../pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "../project-path.js";
 import { buildAgentDiscussionPrompt } from "../discussion-context.js";
+import { invocationPromptTexts, preparePromptImages, type PromptImageResolver } from "../assets/prompt-image-attachments.js";
 import { trustedGitCommitTargets } from "../trusted-git-targets.js";
 
 function buildPrompt(
@@ -136,6 +137,8 @@ export class AcpDelegatedAgentAdapter implements AgentAdapter {
     private readonly grantedCapabilities: readonly RuntimeCapabilityKey[],
     private readonly router: ModelRouterService,
     private readonly maxContextChars: number,
+    /** 解析提示词里的 council-asset 图片引用；缺省时引用只保留文字占位。 */
+    private readonly imageResolver?: PromptImageResolver,
   ) {}
 
   async invoke(
@@ -244,19 +247,33 @@ export class AcpDelegatedAgentAdapter implements AgentAdapter {
       }
     };
     try {
+      const images = await preparePromptImages(
+        invocationPromptTexts(input), cwd, this.imageResolver, "acp-agent");
+      const prompt = buildPrompt(
+        images.invocation(input, "attached"),
+        this.maxContextChars,
+        provider.displayName,
+        agent.displayName,
+        options.runtimeEvents,
+      );
+      const promptWhenImageUnsupported = images.hasReferences
+        ? buildPrompt(
+            images.invocation(input, "unsupported"),
+            this.maxContextChars,
+            provider.displayName,
+            agent.displayName,
+            undefined,
+          )
+        : undefined;
       const result = await this.runtime.generate({
         definition: this.definition,
         apiKey: this.definition.launchEnvironment ? await this.router.getApiKeyForAgent(agent.id) : undefined,
         grantedCapabilities: this.grantedCapabilities,
         bindingId: input.runtimeBindingId,
         cwd,
-        prompt: buildPrompt(
-          input,
-          this.maxContextChars,
-          provider.displayName,
-          agent.displayName,
-          options.runtimeEvents,
-        ),
+        prompt,
+        ...(promptWhenImageUnsupported ? { promptWhenImageUnsupported } : {}),
+        ...(images.images.length > 0 ? { images: images.images } : {}),
         model: agent.model,
         gitCommitTargets: trustedGitCommitTargets(input.instruction),
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),

@@ -2,7 +2,7 @@
  * @input  依赖：COUNCIL_* 环境变量与本地文件系统
  * @output 导出：含独立 CLI 事件流、委派 Git 检查预算、流水线阶段/修订上限与原型权限档、Codex 生图开关/沙箱/超时/张数上限/产物兜底目录（codexHome）、Worker 团队并行上限的 CouncilConfig、
  *         绑定调用者身份、本机 HTTP 转发地址与团队 Lead 委派 id 的 McpCouncilConfig、isLoopbackHost、
- *         MCP/HTTP 共用的 v19 资产库配置 loadAssetConfig、团队 Lead MCP 子进程透传用的 collectCouncilEnv、
+ *         MCP/HTTP 共用的 v19 资产库配置 loadAssetConfig（含召唤 Bot 随提示词附图的张数/单张字节上限）、团队 Lead MCP 子进程透传用的 collectCouncilEnv、
  *         客户端配置分发路径与 MCP 注册环境 loadClientConfigSettings
  * @pos    MCP 服务的集中式配置加载入口
  *
@@ -276,6 +276,11 @@ const DEFAULT_ASSET_THUMBNAIL_COMMAND = "sips";
 const DEFAULT_ASSET_THUMBNAIL_TIMEOUT_MS = 10_000;
 /** 缩略图最长边上限：再大就不是缩略图了，也会让外部命令长时间占用 CPU。 */
 const MAX_ASSET_THUMBNAIL_EDGE = 4_096;
+/** 召唤 Bot 时随提示词附带的图片：默认最近 4 张、单张 ≤5MB（Anthropic 单图上限）。 */
+const DEFAULT_PROMPT_IMAGE_MAX_COUNT = 4;
+const DEFAULT_PROMPT_IMAGE_MAX_BYTES = 5_000_000;
+/** 张数硬上限：base64 后整体进 stdin/请求体，张数过多会让单次调用体积失控。 */
+const MAX_PROMPT_IMAGE_COUNT = 16;
 
 export function loadAssetConfig(env: NodeJS.ProcessEnv, dataDir: string): AssetConfig {
   const rootDir = env.COUNCIL_ASSET_DIR?.trim() || path.join(dataDir, "assets");
@@ -307,6 +312,12 @@ export function loadAssetConfig(env: NodeJS.ProcessEnv, dataDir: string): AssetC
   if (thumbnailMaxEdge > MAX_ASSET_THUMBNAIL_EDGE) {
     throw new Error(`COUNCIL_ASSET_THUMBNAIL_MAX_EDGE 不能超过 ${String(MAX_ASSET_THUMBNAIL_EDGE)}。`);
   }
+  // 0 表示不随提示词附带任何图片（引用只保留文字占位），因此单独按非负整数解析。
+  const rawImageCount = env.COUNCIL_PROMPT_IMAGE_MAX_COUNT?.trim();
+  const promptImageMaxCount = rawImageCount ? Number(rawImageCount) : DEFAULT_PROMPT_IMAGE_MAX_COUNT;
+  if (!Number.isSafeInteger(promptImageMaxCount) || promptImageMaxCount < 0 || promptImageMaxCount > MAX_PROMPT_IMAGE_COUNT) {
+    throw new Error(`COUNCIL_PROMPT_IMAGE_MAX_COUNT 必须是 0 到 ${String(MAX_PROMPT_IMAGE_COUNT)} 的整数。`);
+  }
   return {
     rootDir,
     maxBytes,
@@ -318,6 +329,12 @@ export function loadAssetConfig(env: NodeJS.ProcessEnv, dataDir: string): AssetC
       "COUNCIL_ASSET_THUMBNAIL_TIMEOUT_MS",
       env,
       DEFAULT_ASSET_THUMBNAIL_TIMEOUT_MS,
+    ),
+    promptImageMaxCount,
+    promptImageMaxBytes: parseOptionalPositiveInteger(
+      "COUNCIL_PROMPT_IMAGE_MAX_BYTES",
+      env,
+      DEFAULT_PROMPT_IMAGE_MAX_BYTES,
     ),
   };
 }

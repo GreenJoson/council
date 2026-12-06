@@ -8,6 +8,7 @@
 
 import { agentPersonaSchema } from "../agent-persona.js";
 import agentAvatars from "../../resources/agent-avatars.json" with { type: "json" };
+import { isCustomAvatarId } from "../custom-avatars.js";
 import path from "node:path";
 import {
   CYCLE_REVIEW_SCOPES,
@@ -159,7 +160,15 @@ export const updateProviderBodySchema = z
   })
   .strict();
 
-const avatarIdSchema = z.string().refine(id => Object.hasOwn(agentAvatars, id), "请选择内置头像。").nullable().optional();
+const avatarIdSchema = z
+  .string()
+  .refine((id) => Object.hasOwn(agentAvatars, id) || isCustomAvatarId(id), "请选择内置头像或有效的自定义头像。")
+  .nullable()
+  .optional();
+
+export const customAvatarParamsSchema = z.object({
+  avatarId: z.string().refine(isCustomAvatarId, "无效的自定义头像 ID。"),
+});
 
 export const createAgentBodySchema = z
   .object({

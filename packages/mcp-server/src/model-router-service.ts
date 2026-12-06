@@ -7,6 +7,7 @@
  */
 
 import { diagnosticFailure, type AgentProbeResult, type DiscoveredModel, type ProviderModels } from "./model-diagnostics.js";
+import { isCustomAvatarId } from "./custom-avatars.js";
 import { normalizePersona, type AgentPersona } from "./agent-persona.js";
 import { randomUUID } from "node:crypto";
 import type { SecretStore } from "./keychain-secret-store.js";
@@ -287,11 +288,30 @@ export class ModelRouterService {
   #tester: ModelRouterConnectionTester | undefined;
   #localLister?: (provider: ProviderProfile) => Promise<DiscoveredModel[]>;
   #modelLister?: (baseUrl: string, apiKey: string) => Promise<DiscoveredModel[]>;
+  #customAvatarExists?: (avatarId: string) => boolean;
 
   constructor(
     private readonly store: ModelRouterStore,
     private readonly secrets: SecretStore,
   ) {}
+
+  registerCustomAvatarValidator(exists: (avatarId: string) => boolean): void {
+    this.#customAvatarExists = exists;
+  }
+
+  /** 返回全部 Agent（含历史已删除）的头像映射，保证旧消息不会因 Agent 被移除而丢失头像。 */
+  listAllAgentAvatars(): Array<{ agentId: string; actorId: string; avatarId: string }> {
+    return this.store.listAgents(true).flatMap((agent) =>
+      agent.avatarId ? [{ agentId: agent.id, actorId: agent.actorId, avatarId: agent.avatarId }] : [],
+    );
+  }
+
+  #assertAvatarValid(avatarId: string | null | undefined): void {
+    if (!avatarId || !isCustomAvatarId(avatarId)) return;
+    if (this.#customAvatarExists && !this.#customAvatarExists(avatarId)) {
+      invalid("自定义头像不存在或尚未上传，请重新上传。");
+    }
+  }
 
   registerTester(tester: ModelRouterConnectionTester): void {
     this.#tester = tester;
@@ -632,6 +652,7 @@ export class ModelRouterService {
     const permissionProfile = input.permissionProfile ?? "read_only";
     const executionRole = input.executionRole ?? "advisor";
     validateExecutionPolicy(permissionProfile, executionRole, provider);
+    this.#assertAvatarValid(input.avatarId);
     const id = `agent-${randomUUID()}`;
     const actorId = `actor-${randomUUID()}`;
     try {
@@ -673,6 +694,7 @@ export class ModelRouterService {
     if (input.expectedConfigRevision !== undefined && input.expectedConfigRevision !== current.configRevision) {
       conflict("Agent 配置或记忆已更新，请重新打开后再保存。");
     }
+    this.#assertAvatarValid(input.avatarId);
     const persona = input.persona === undefined ? current.persona : normalizePersona(input.persona);
     const reasoningEffort = input.reasoningEffort === undefined
       ? (current.model === input.model ? current.reasoningEffort : undefined) : input.reasoningEffort ?? undefined;

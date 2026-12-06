@@ -24,6 +24,7 @@ import type { CouncilRepository } from "../data/repository";
 import { useInspectorSections } from "../hooks/useInspectorSections";
 import { useI18n } from "../i18n/I18nProvider";
 import type { WorkspaceSnapshot } from "../types/council";
+import type { PipelineSummary } from "../types/pipelines";
 import type { WorkspaceRoute } from "./routes";
 import type { OrchestrationStateController } from "./use-orchestration-state";
 import type { TopicActionsController } from "./use-topic-actions";
@@ -52,6 +53,8 @@ export interface WorkspaceMainProps {
   onOpenTaskCreate: (draft: string) => void;
   onOpenPipelineCreate: (draft: string) => void;
   onDispatchPipeline: (topicId: string, messageId: string) => Promise<void>;
+  dispatchedPipelinesByMessage?: ReadonlyMap<string, PipelineSummary>;
+  onOpenPipeline?: (pipelineId: string) => void;
 }
 
 export function WorkspaceMain({
@@ -77,6 +80,8 @@ export function WorkspaceMain({
   onOpenTaskCreate,
   onOpenPipelineCreate,
   onDispatchPipeline,
+  dispatchedPipelinesByMessage,
+  onOpenPipeline,
 }: WorkspaceMainProps) {
   const { t } = useI18n();
   const inspectorSections = useInspectorSections();
@@ -183,6 +188,8 @@ export function WorkspaceMain({
         onOpenTaskCreate={onOpenTaskCreate}
         onOpenPipelineCreate={onOpenPipelineCreate}
         onDispatchPipeline={onDispatchPipeline}
+        dispatchedPipelinesByMessage={dispatchedPipelinesByMessage}
+        onOpenPipeline={onOpenPipeline}
       />
       {/* 桌面端收起后不渲染；窄屏抽屉打开时仍要渲染，否则按钮点了没反应 */}
       {!isContextCollapsed || isInspectorOpen ? (

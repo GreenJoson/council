@@ -6,12 +6,15 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import path from "node:path";
 import { ClaudeRuntime, type ClaudeAvailability } from "./claude-runtime.js";
+import { loadAssetConfig } from "./config.js";
 import { MAX_MESSAGE_CHARS } from "./constants.js";
 import type { CouncilDatabase } from "./database.js";
 import { DISPATCH_PROTOCOL_PROMPT } from "./pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "./project-path.js";
 import { buildDiscussionPrompt } from "./discussion-context.js";
+import { AssetPromptImageResolver, preparePromptImages } from "./assets/prompt-image-attachments.js";
 import type {
   ClaudeResponse,
   CouncilConfig,
@@ -89,10 +92,27 @@ export class ClaudeClient {
       ? undefined
       : this.database.getAgentSession(input.topicId, "claude");
     const model = input.model?.trim() || this.config.claudeModel;
-    const prompt = buildPrompt(detail, input.instruction, this.config.maxContextChars);
+    const assetConfig = this.config.assets ?? loadAssetConfig({}, path.dirname(this.config.databasePath));
+    const images = await preparePromptImages(
+      [...detail.messages.map((message) => message.content), input.instruction],
+      cwd,
+      new AssetPromptImageResolver(this.database, assetConfig),
+      "claude-client",
+    );
+    const rewrittenDetail = images.hasReferences
+      ? {
+          ...detail,
+          messages: detail.messages.map((message) =>
+            message.content.includes("council-asset:")
+              ? { ...message, content: images.rewrite(message.content, "attached") }
+              : message),
+        }
+      : detail;
+    const prompt = buildPrompt(rewrittenDetail, images.instruction(input.instruction, "attached"), this.config.maxContextChars);
     const response = await this.#runtime.generate({
       prompt,
       cwd,
+      ...(images.images.length > 0 ? { images: images.images } : {}),
       ...(storedSession ? { sessionId: storedSession } : {}),
       ...(model ? { model } : {}),
       ...(input.signal ? { signal: input.signal } : {}),

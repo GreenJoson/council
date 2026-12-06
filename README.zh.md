@@ -8,7 +8,7 @@
 
 Council 把 Claude、Codex 和其他已配置 Agent 放进同一个项目、同一个议题。从提案、独立审查、人工决策到隔离实施，不必再靠你在聊天窗口之间反复搬运消息。
 
-当前桌面版本为 **0.16.1**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
+当前桌面版本为 **0.16.2**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
 
 ## 解决什么问题？
 
@@ -220,6 +220,10 @@ E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临
 ## 更新日志
 
 发布审核记录放在 `docs/`，0.9.2 之前的版本只保留在 git 历史里。
+
+### 0.16.2 — 2026-12-07
+
+讨论发图改为在输入卡片顶部显示可删除缩略图（不再往文本框里插入 `council-asset:` 串），召唤 Bot 时 Claude CLI、Codex CLI、OpenAI 兼容视觉模型与支持图像的 ACP 会自动附带真实图片（不支持视觉时自动降级重试）。新增全局自定义 Agent 头像上传（自动裁切为 256×256 圆图），修复刷新模型锁死头像选择、切换头像未立即保存及已删 Agent 历史消息丢头像问题。修复旧库缺少新增内置品牌（如 Google Antigravity / Gemini CLI 的 `brand-gemini`）导致无法添加 Provider 的问题；刷新模型列表支持非 JSON 过滤、偶发失败自动重试与沿用上次列表，诊断面板显示可读模型名与 Claude 真实返回模型；派活方案卡已启动流水线后禁用启动按钮并标明当前阶段与跳转入口。
 
 ### 0.16.1 — 2026-12-05
 

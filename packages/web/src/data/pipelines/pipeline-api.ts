@@ -209,8 +209,11 @@ function parseSummary(value: unknown, index: number): PipelineSummary {
     currentStageId: readEnum(record, "currentStageId", PIPELINE_STAGE_IDS, path),
     currentStageStatus,
     taskStatus: readEnum(record, "taskStatus", TASK_STATUSES, path),
-    // 后端约定：取消时把当前阶段置 skipped（error.code=cancelled），摘要里不再单列取消标记。
+    // 后端约定：取消时把当前阶段置 skipped（error.code=cancelled），摘要里同时兼容显式 cancelled 字段。
     cancelled: record.cancelled === true || currentStageStatus === "skipped",
+    ...(typeof record.sourceMessageId === "string" && record.sourceMessageId.trim()
+      ? { sourceMessageId: record.sourceMessageId.trim() }
+      : {}),
     updatedAt: readString(record, "updatedAt", path),
     version,
   };

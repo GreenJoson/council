@@ -1,6 +1,7 @@
 /**
- * @input  依赖：公开 Council 上下文、ModelRouterService、ReadOnlyAgentLoop、统一 RuntimeEvent、AbortSignal 与派活尾块协议说明
- * @output 导出：DeepSeek/Kimi API 等兼容 Provider 的只读 ToolLoop、流式事件与脱敏失败 AgentAdapter
+ * @input  依赖：公开 Council 上下文、ModelRouterService、ReadOnlyAgentLoop、提示词图片解析器、统一 RuntimeEvent、AbortSignal 与派活尾块协议说明
+ * @output 导出：DeepSeek/Kimi API 等兼容 Provider 的只读 ToolLoop、流式事件与脱敏失败 AgentAdapter；
+ *         引用图片以 image_url data URL 附带，首请求 4xx 时去图并改用「无法查看」占位重试一次
  * @pos    编排核心、Council-owned ToolLoop、远程模型 API 与临时草稿流之间的安全桥梁
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
@@ -24,9 +25,24 @@ import {
 import { DISPATCH_PROTOCOL_PROMPT } from "../pipelines/dispatch-protocol.js";
 import { normalizeProjectPath } from "../project-path.js";
 import { buildAgentDiscussionPrompt } from "../discussion-context.js";
-import { ReadOnlyAgentLoop } from "../read-only-agent-loop.js";
+import { ReadOnlyAgentLoop, type ReadOnlyAgentLoopInput } from "../read-only-agent-loop.js";
 import { readOnlyToolCapability } from "../read-only-tool-host.js";
 import { trustedGitCommitTargets } from "../trusted-git-targets.js";
+import {
+  invocationPromptTexts,
+  preparePromptImages,
+  readPromptImageBase64,
+  type PromptImageMode,
+  type PromptImageResolver,
+} from "../assets/prompt-image-attachments.js";
+
+/**
+ * 带图首请求被 Provider 拒绝（HTTP 400/413/415/422 等，鉴权/限流/额度/5xx 除外）时视为「不支持图片段」。
+ * 响应正文出于脱敏不保留，因此按状态类别判断；去图重试仍失败时照常报告原始分类。
+ */
+function isImageRejection(error: unknown): boolean {
+  return error instanceof OpenAICompatibleRuntimeError && error.diagnosticCode === "request_rejected";
+}
 function buildPrompt(input: AgentInvocation, maximum: number, events: AgentInvocationOptions["runtimeEvents"]): string {
   const trustedPrefix = [
     "你是 Council 架构委员会中的独立顾问。只返回可公开共享的最终结论，不输出隐藏思维链。",
@@ -58,6 +74,8 @@ export class OpenAICompatibleAgentAdapter implements AgentAdapter {
     private readonly runtime: ReadOnlyAgentLoop,
     private readonly router: ModelRouterService,
     private readonly maxContextChars: number,
+    /** 解析提示词里的 council-asset 图片引用；缺省时引用只保留文字占位。 */
+    private readonly imageResolver?: PromptImageResolver,
   ) {}
 
   async invoke(
@@ -109,34 +127,53 @@ export class OpenAICompatibleAgentAdapter implements AgentAdapter {
       });
       options.runtimeEvents?.emit(runtimeEvent);
     };
-    try {
-      const content = await this.runtime.generate({
-        baseUrl: provider.baseUrl,
-        model: agent.model,
-        apiKey,
-        prompt: buildPrompt(input, this.maxContextChars, options.runtimeEvents),
-        ...(projectPath ? { projectPath } : {}),
-        gitCommitTargets: trustedGitCommitTargets(input.instruction),
-        signal: options.signal,
-        onActivity: options.notifyActivity,
-        onToolEvent: emitTool,
-        onTextEvent: (event) => {
-          options.runtimeEvents?.emit({
-            ...eventMeta,
-            type: "text.updated",
-            occurredAt: new Date().toISOString(),
-            operation: event.operation satisfies RuntimeTextOperation,
-            ...(event.operation === "reset" ? {} : { content: event.content }),
-          });
-          if (event.operation === "reset") {
-            return;
-          } else if (event.operation === "append") {
-            options.notifyStreaming?.();
-          } else {
-            options.notifyStreaming?.();
-          }
-        },
+    const onTextEvent = (event: Parameters<NonNullable<ReadOnlyAgentLoopInput["onTextEvent"]>>[0]): void => {
+      options.runtimeEvents?.emit({
+        ...eventMeta,
+        type: "text.updated",
+        occurredAt: new Date().toISOString(),
+        operation: event.operation satisfies RuntimeTextOperation,
+        ...(event.operation === "reset" ? {} : { content: event.content }),
       });
+      if (event.operation !== "reset") options.notifyStreaming?.();
+    };
+    const baseUrl = provider.baseUrl;
+    const model = agent.model;
+    let requestCount = 0;
+    try {
+      // 先按「可看图」发送（视觉模型直接看到附件）；首个请求若被 Provider 以 4xx 拒绝（DeepSeek 等不支持图片段），
+      // 去掉图片并改用「无法查看」占位重试一次，避免整次回复因为附图失败。
+      const prepared = await preparePromptImages(
+        invocationPromptTexts(input), projectPath, this.imageResolver, "remote-agent");
+      const images = await Promise.all(prepared.images.map(async (image) => ({
+        mime: image.mime,
+        base64: await readPromptImageBase64(image),
+      })));
+      const generate = async (mode: PromptImageMode, withImages: boolean): Promise<string> => {
+        requestCount = 0;
+        return await this.runtime.generate({
+          baseUrl,
+          model,
+          apiKey,
+          prompt: buildPrompt(prepared.invocation(input, mode), this.maxContextChars, options.runtimeEvents),
+          ...(withImages && images.length > 0 ? { images } : {}),
+          ...(projectPath ? { projectPath } : {}),
+          gitCommitTargets: trustedGitCommitTargets(input.instruction),
+          signal: options.signal,
+          onActivity: options.notifyActivity,
+          onRequest: () => { requestCount += 1; },
+          onToolEvent: emitTool,
+          onTextEvent,
+        });
+      };
+      let content: string;
+      try {
+        content = await generate("attached", true);
+      } catch (error) {
+        if (images.length === 0 || requestCount !== 1 || options.signal.aborted || !isImageRejection(error)) throw error;
+        logger.warn("remote-agent", `Provider 拒绝了带图请求，去掉 ${String(images.length)} 张图片后重试：adapter=${this.adapterId}`);
+        content = await generate("unsupported", false);
+      }
       return {
         content: `> Provider: **${provider.displayName}** · Agent: **${agent.displayName}** · \`${agent.model}\`\n\n${content}`,
       };

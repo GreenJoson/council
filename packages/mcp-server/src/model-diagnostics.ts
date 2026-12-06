@@ -48,7 +48,7 @@ export function diagnosticFailure(error: unknown): { code: string; message: stri
   if (code === "models_unsupported") return { code, message: "此连接未提供模型列表。" };
   return { code: "invalid_response", message: "未得到有效诊断结果，请检查模型与协议配置。" };
 }
-/** 模型名是上游声明，不能用它证明后端实际使用了某个模型。 */
+/** 模型名是上游声明，不能用它证明后端实际使用了某个模型。允许 Claude Code 的上下文档位后缀（如 `[1m]`）。 */
 export function observedModel(value: unknown): string | undefined {
-  return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}$/.test(value) ? value : undefined;
+  return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,199}(?:\[[a-z0-9]{1,8}\])?$/.test(value) ? value : undefined;
 }

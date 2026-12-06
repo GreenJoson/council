@@ -15,6 +15,7 @@ import { extractCommitAssociation } from "../../data/commit-association";
 import { extractLeadingMentionChips } from "../../data/mention-parser";
 import { extractDispatchBlock } from "../../data/pipelines/dispatch-block";
 import type { CouncilMessage, Participant } from "../../types/council";
+import type { PipelineSummary } from "../../types/pipelines";
 import { useI18n } from "../../i18n/I18nProvider";
 import { MarkdownContent } from "../../components/MarkdownContent";
 import { AgentAvatar, messageKindLabels } from "../../components/presentation";
@@ -30,6 +31,9 @@ export interface MessageCardProps {
   onQuote: (message: CouncilMessage) => void;
   /** 点击派活方案卡的「按此起流水线」；未提供时方案卡只展示不带按钮 */
   onDispatchPipeline?: () => Promise<void>;
+  /** 本条消息已启动且未取消的流水线；存在时派活卡禁用启动按钮并标明已启动。 */
+  launchedPipeline?: PipelineSummary;
+  onOpenPipeline?: (pipelineId: string) => void;
 }
 
 export function MessageCard({
@@ -39,6 +43,8 @@ export function MessageCard({
   elementId,
   onQuote,
   onDispatchPipeline,
+  launchedPipeline,
+  onOpenPipeline,
   topicId,
 }: MessageCardProps) {
   const { t } = useI18n();
@@ -99,6 +105,8 @@ export function MessageCard({
             dispatch={dispatchBlock.dispatch}
             problem={dispatchBlock.problem}
             onDispatch={onDispatchPipeline}
+            launchedPipeline={launchedPipeline}
+            onOpenPipeline={onOpenPipeline}
           />
         ) : null}
         {commitAssociation ? (

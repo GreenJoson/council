@@ -68,6 +68,9 @@ export interface PipelineSummary {
   currentStageId: PipelineStageId;
   currentStageStatus: PipelineStageStatus;
   taskStatus: WorkItem["status"];
+  cancelled: boolean;
+  /** 从讨论消息派活卡启动时对应的源消息 ID；用于讨论区标明该派活方案已启动。 */
+  sourceMessageId?: string;
   updatedAt: string;
   version: number;
 }
@@ -200,6 +203,8 @@ export class PipelineService {
             currentStageId: stage.id,
             currentStageStatus: stage.status,
             taskStatus: task.status,
+            cancelled: document.status === "cancelled",
+            ...(document.request.source?.messageId ? { sourceMessageId: document.request.source.messageId } : {}),
             updatedAt: task.updatedAt,
             version: task.version,
           }];
