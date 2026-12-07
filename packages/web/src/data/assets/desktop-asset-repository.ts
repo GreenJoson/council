@@ -105,7 +105,7 @@ export class DesktopAssetRepository implements AssetRepository {
   }
 
   thumbnailUrl(asset: Asset): string | undefined {
-    if (asset.kind !== "image" || !this.#baseUrl) {
+    if ((asset.kind !== "image" && asset.kind !== "video") || !this.#baseUrl) {
       return undefined;
     }
     return createApiUrl(this.#baseUrl, `/api/v1/assets/${encodeURIComponent(asset.id)}/thumbnail`).toString();

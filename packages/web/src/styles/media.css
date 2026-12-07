@@ -458,6 +458,43 @@
   display: block;
 }
 
+/* 未点击前只展示清晰视频抽帧画面，悬停不叠深色遮罩；点击后再切换为带原生控制条的播放器 */
+.markdown-video-poster-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+}
+
+.markdown-video-poster {
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  display: block;
+  background: var(--color-surface-subtle);
+}
+
+.markdown-video-corner-tag {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.68);
+  pointer-events: none;
+}
+
 .markdown-video-bar {
   display: flex;
   align-items: center;
@@ -687,7 +724,7 @@
 }
 
 .topic-asset-card.is-video .topic-asset-stage {
-  background: #0f172a;
+  background: var(--color-surface-subtle);
 }
 
 .topic-asset-video-preview,
@@ -698,36 +735,20 @@
   display: block;
 }
 
-.topic-asset-play-badge {
-  position: absolute;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding-left: 3px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  transition: transform var(--transition-fast), background var(--transition-fast);
-}
-
-.topic-asset-stage:hover .topic-asset-play-badge {
-  transform: scale(1.08);
-  background: var(--color-primary);
-}
-
 .topic-asset-kind-tag {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 7px;
   border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
   color: #fff;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.68);
+  pointer-events: none;
 }
 
 .topic-asset-doc-preview {

@@ -367,28 +367,13 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
 
   if (resolved.kind === "video") {
     return (
-      <span className="markdown-video-card">
-        <video
-          className="markdown-video"
-          src={resolved.full}
-          controls
-          playsInline
-          preload="metadata"
-          title={title || alt || undefined}
-        />
-        <span className="markdown-video-bar">
-          <span className="markdown-video-caption">{alt || t("视频")}</span>
-          <button
-            type="button"
-            className="markdown-video-expand"
-            aria-label={t("全屏播放视频")}
-            onClick={() => onOpen(resolved.full, alt || t("视频"), "video")}
-          >
-            <Maximize2 size={13} />
-            {t("放大播放")}
-          </button>
-        </span>
-      </span>
+      <MarkdownVideoCard
+        src={resolved.full}
+        poster={resolved.thumbnail && resolved.thumbnail !== resolved.full ? resolved.thumbnail : undefined}
+        alt={alt}
+        title={title}
+        onExpand={() => onOpen(resolved.full, alt || t("视频"), "video")}
+      />
     );
   }
 
@@ -406,6 +391,95 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
       }}
       onClick={() => onOpen(resolved.full, alt, "image")}
     />
+  );
+}
+
+/**
+ * 讨论正文视频卡：未点击前只渲染干净的抽帧封面图（不挂 <video controls>，
+ * 避免 WKWebView 在鼠标悬停未点击时弹出深色原生控制遮罩）；点击后再挂载播放器自动播放。
+ */
+function MarkdownVideoCard({
+  src,
+  poster,
+  alt,
+  title,
+  onExpand,
+}: {
+  src: string;
+  poster?: string;
+  alt: string;
+  title?: string;
+  onExpand: () => void;
+}) {
+  const { t } = useI18n();
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+
+  useEffect(() => {
+    setIsPlaying(false);
+    setPosterFailed(false);
+  }, [src, poster]);
+
+  const showPosterImage = Boolean(poster) && !posterFailed;
+
+  return (
+    <span className="markdown-video-card">
+      {isPlaying ? (
+        <video
+          className="markdown-video"
+          src={src}
+          poster={showPosterImage ? poster : undefined}
+          controls
+          autoPlay
+          playsInline
+          preload="metadata"
+          title={title || alt || undefined}
+        />
+      ) : (
+        <button
+          type="button"
+          className="markdown-video-poster-btn"
+          aria-label={t("播放视频：{name}", { name: alt || t("视频") })}
+          title={title || alt || t("点击播放视频")}
+          onClick={() => setIsPlaying(true)}
+        >
+          {showPosterImage ? (
+            <img
+              className="markdown-video-poster"
+              src={poster}
+              alt={alt || t("视频")}
+              loading="lazy"
+              decoding="async"
+              onError={() => setPosterFailed(true)}
+            />
+          ) : (
+            <video
+              className="markdown-video-poster"
+              src={`${src}#t=0.5`}
+              muted
+              playsInline
+              preload="metadata"
+            />
+          )}
+          <span className="markdown-video-corner-tag" aria-hidden="true">
+            <Film size={12} />
+            {t("视频")}
+          </span>
+        </button>
+      )}
+      <span className="markdown-video-bar">
+        <span className="markdown-video-caption">{alt || t("视频")}</span>
+        <button
+          type="button"
+          className="markdown-video-expand"
+          aria-label={t("全屏播放视频")}
+          onClick={onExpand}
+        >
+          <Maximize2 size={13} />
+          {t("放大播放")}
+        </button>
+      </span>
+    </span>
   );
 }
 

@@ -62,6 +62,7 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
   const [archivingId, setArchivingId] = useState<string | null>(null);
   const [archivedIds, setArchivedIds] = useState<Record<string, string>>({});
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [failedPosterIds, setFailedPosterIds] = useState<Record<string, true>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,6 +91,7 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
     setLightboxIndex(null);
     setArchivedIds({});
     setArchiveError(null);
+    setFailedPosterIds({});
   }, [topicId]);
 
   const kindFilteredItems = useMemo(() => {
@@ -274,17 +276,28 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
                       >
                         {item.kind === "video" && item.contentUrl ? (
                           <>
-                            <video
-                              className="topic-asset-video-preview"
-                              src={item.contentUrl}
-                              preload="metadata"
-                              muted
-                              playsInline
-                            />
-                            <span className="topic-asset-play-badge" aria-hidden="true">
-                              <Play size={20} fill="currentColor" />
+                            {item.thumbnailUrl && !failedPosterIds[item.id] ? (
+                              <img
+                                className="topic-asset-video-preview"
+                                src={item.thumbnailUrl}
+                                alt={item.name}
+                                loading="lazy"
+                                decoding="async"
+                                onError={() => setFailedPosterIds((current) => ({ ...current, [item.id]: true }))}
+                              />
+                            ) : (
+                              <video
+                                className="topic-asset-video-preview"
+                                src={`${item.contentUrl}#t=0.5`}
+                                preload="metadata"
+                                muted
+                                playsInline
+                              />
+                            )}
+                            <span className="topic-asset-kind-tag" aria-hidden="true">
+                              <Play size={10} fill="currentColor" />
+                              {t("视频")}
                             </span>
-                            <span className="topic-asset-kind-tag">{t("视频")}</span>
                           </>
                         ) : item.kind === "image" && (item.thumbnailUrl || item.contentUrl) ? (
                           <img

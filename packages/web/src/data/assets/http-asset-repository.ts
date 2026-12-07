@@ -119,8 +119,10 @@ export class HttpAssetRepository implements AssetRepository {
   }
 
   thumbnailUrl(asset: Asset): string | undefined {
-    // 服务端只为图像生成缩略图（SVG 原样返回），其余 kind 必然 404，不必让浏览器白请求。
-    return asset.kind === "image" ? this.#assetUrl(asset.id, "/thumbnail").toString() : undefined;
+    // 服务端为图像生成缩略图、为视频抽取关键帧封面，其余 kind 不发无效请求。
+    return asset.kind === "image" || asset.kind === "video"
+      ? this.#assetUrl(asset.id, "/thumbnail").toString()
+      : undefined;
   }
 
   contentUrl(asset: Asset): string | undefined {

@@ -106,7 +106,7 @@ export async function resolveMarkdownImageSrc(source: MarkdownImageSource): Prom
     const full = repository.contentUrl(asset);
     if (!full) return undefined;
     if (asset.kind === "video") {
-      return { kind: "video", thumbnail: full, full };
+      return { kind: "video", thumbnail: repository.thumbnailUrl(asset) ?? "", full };
     }
     return { kind: "image", thumbnail: repository.thumbnailUrl(asset) ?? full, full };
   }
@@ -115,11 +115,15 @@ export async function resolveMarkdownImageSrc(source: MarkdownImageSource): Prom
     const baseUrl = await resolveImageApiBaseUrl();
     if (!baseUrl) return undefined;
     if (isVideoPath(src)) {
-      const url = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/video`, {
+      const full = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/video`, {
         href: src,
         basePath: source.basePath,
       }).toString();
-      return { kind: "video", thumbnail: url, full: url };
+      const thumbnail = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/video-poster`, {
+        href: src,
+        basePath: source.basePath,
+      }).toString();
+      return { kind: "video", thumbnail, full };
     }
     const url = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/image`, {
       href: src,

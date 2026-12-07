@@ -14,6 +14,8 @@ import { AssetRejectedError, assetRejectHttpStatus } from "../../assets/asset-er
 import type { IngestResult } from "../../assets/asset-ingest.js";
 import type { AssetPayload } from "../../assets/asset-preview.js";
 import { AssetService } from "../../assets/asset-service.js";
+import { AssetStorage } from "../../assets/asset-storage.js";
+import { VideoPosterService } from "../../video-poster.js";
 import { loadAssetConfig } from "../../config.js";
 import { HttpError, sendInlineBytes, sendSuccess } from "../responses.js";
 import {
@@ -54,6 +56,8 @@ export function registerAssetRoutes(app: Express, context: HttpRouteContext): vo
   // 测试夹具手工构造 HTTP 配置时没有 assets，按数据库所在目录回落到默认资产配置。
   const assetConfig = config.assets ?? loadAssetConfig({}, path.dirname(config.databasePath));
   const assets = new AssetService(database, assetConfig);
+  const assetStorage = new AssetStorage(assetConfig, database);
+  const videoPosters = new VideoPosterService(path.dirname(config.databasePath));
 
   app.get("/api/v1/assets", (request, response) => {
     const query = parse(listAssetsQuerySchema, request.query);
@@ -135,10 +139,25 @@ export function registerAssetRoutes(app: Express, context: HttpRouteContext): vo
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
     });
-    if (!payload) {
-      throw new HttpError(404, "该资产没有可用的缩略图。");
+    if (payload) {
+      sendPayload(response, payload, request.headers.range);
+      return;
     }
-    sendPayload(response, payload, request.headers.range);
+    const record = database.getAssetRecord(assetId);
+    if (record.asset.kind === "video") {
+      const absolutePath = assetStorage.absolutePath(record.storageRelPath);
+      const poster = await videoPosters.extract({
+        absolutePath,
+        updatedAt: record.asset.createdAt,
+        byteSize: record.asset.byteSize,
+        name: `${record.asset.id}.mp4`,
+      });
+      if (poster) {
+        sendInlineBytes(response, poster);
+        return;
+      }
+    }
+    throw new HttpError(404, "该资产没有可用的缩略图。");
   });
 
   app.post("/api/v1/assets/:assetId/links", (request, response) => {

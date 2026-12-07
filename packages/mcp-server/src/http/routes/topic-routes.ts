@@ -18,7 +18,8 @@ import { logger } from "../../logger.js";
 import { openInSystemBrowser } from "../../project-file-view.js";
 import { normalizeProjectPath } from "../../project-path.js";
 import { listTopicAssets } from "../../topic-assets.js";
-import { sendInlineBytes, sendInlineFile, sendSuccess } from "../responses.js";
+import { VideoPosterService } from "../../video-poster.js";
+import { HttpError, sendInlineBytes, sendInlineFile, sendSuccess } from "../responses.js";
 import {
   acceptDecisionsBodySchema,
   createDecisionBodySchema,
@@ -35,6 +36,7 @@ import { parse, type HttpRouteContext } from "./context.js";
 
 export function registerTopicRoutes(app: Express, context: HttpRouteContext): void {
   const { config, database, orchestration, projectFiles, fileView } = context;
+  const videoPosters = new VideoPosterService(path.dirname(config.databasePath));
 
   const directory = path.dirname(config.databasePath);
   const cleanup = {
@@ -161,6 +163,17 @@ export function registerTopicRoutes(app: Express, context: HttpRouteContext): vo
       { mime: video.mime, filename: video.name, absolutePath: video.absolutePath, byteSize: video.byteSize },
       request.headers.range,
     );
+  });
+
+  app.get("/api/v1/topics/:topicId/files/video-poster", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    const input = parse(projectFileReferenceSchema, request.query);
+    const video = await projectFiles.video(database.getTopic(topicId).projectPath, input.href, input.basePath);
+    const poster = await videoPosters.extract(video);
+    if (!poster) {
+      throw new HttpError(404, "无法生成该视频的封面帧。");
+    }
+    sendInlineBytes(response, poster);
   });
 
   app.get("/api/v1/topics/:topicId/assets", async (request, response) => {

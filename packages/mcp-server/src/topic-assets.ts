@@ -180,7 +180,7 @@ function mapLibraryAsset(asset: Asset): TopicAssetItem {
     updatedAt: asset.createdAt,
     assetId: asset.id,
     contentPath: `/api/v1/assets/${encodeURIComponent(asset.id)}/content`,
-    ...(kind === "image" ? { thumbnailPath: `/api/v1/assets/${encodeURIComponent(asset.id)}/thumbnail` } : {}),
+    ...(kind === "image" || kind === "video" ? { thumbnailPath: `/api/v1/assets/${encodeURIComponent(asset.id)}/thumbnail` } : {}),
     ...(asset.prompt ? { prompt: asset.prompt } : {}),
   };
 }
@@ -252,6 +252,11 @@ export async function listTopicAssets(
           : classified.kind === "image"
             ? `/api/v1/topics/${encodedTopic}/files/image?href=${encodedHref}`
             : undefined;
+        const thumbnailPath = classified.kind === "video"
+          ? `/api/v1/topics/${encodedTopic}/files/video-poster?href=${encodedHref}`
+          : classified.kind === "image"
+            ? contentPath
+            : undefined;
         projectItems.push({
           id: `proj:${relPath}`,
           source: "project",
@@ -263,7 +268,7 @@ export async function listTopicAssets(
           updatedAt: mtimeIso,
           relativePath: relPath,
           ...(contentPath ? { contentPath } : {}),
-          ...(classified.kind === "image" && contentPath ? { thumbnailPath: contentPath } : {}),
+          ...(thumbnailPath ? { thumbnailPath } : {}),
         });
       };
 
