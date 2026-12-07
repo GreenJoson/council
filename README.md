@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.16.3**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.16.4**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.16.4 — 2026-12-07
+
+Added a per-topic Assets tab that aggregates library assets linked to the topic together with project media directories mentioned in discussion messages (videos, images, and documents), grouped by type and folder with click-to-play video streaming (`HTTP 206 Range`), lightbox image browsing, and one-click archiving into the project asset library. Upgraded `Lightbox` and `MarkdownContent` to play embedded and linked `.mp4`/`.webm`/`.mov` videos directly inside discussions.
 
 ### 0.16.3 — 2026-12-07
 

@@ -28,6 +28,7 @@ function clampZoom(percent: number): number {
 
 export type LightboxContent =
   | { kind: "image"; src: string; alt: string }
+  | { kind: "video"; src: string; alt: string }
   | { kind: "diagram"; svg: string; alt: string };
 
 export interface LightboxNavigation {
@@ -115,6 +116,7 @@ export function Lightbox({ content, onClose, navigation }: LightboxProps) {
   const hasNavigation = navigation !== undefined && navigation.total > 1;
   const canGoPrevious = hasNavigation && navigation.index > 0;
   const canGoNext = hasNavigation && navigation.index < navigation.total - 1;
+  const isVideo = content.kind === "video";
   const hasImageError = content.kind === "image" && failedSrc === content.src;
   const stageStyle = {
     "--lightbox-zoom": `${zoomPercent}%`,
@@ -126,7 +128,7 @@ export function Lightbox({ content, onClose, navigation }: LightboxProps) {
       className="markdown-lightbox-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label={content.alt || t("查看大图")}
+      aria-label={content.alt || t(isVideo ? "播放视频" : "查看大图")}
       onClick={onClose}
     >
       <div
@@ -135,41 +137,45 @@ export function Lightbox({ content, onClose, navigation }: LightboxProps) {
       >
         <header className="markdown-lightbox-toolbar">
           <span className="markdown-lightbox-title" title={content.alt || undefined}>
-            {content.alt || (content.kind === "diagram" ? t("架构图") : t("图片"))}
+            {content.alt || (content.kind === "diagram" ? t("架构图") : isVideo ? t("视频") : t("图片"))}
           </span>
           {hasNavigation ? (
             <span className="markdown-lightbox-position" aria-live="polite">
-              {t("第 {index} / {total} 张", { index: navigation.index + 1, total: navigation.total })}
+              {t("第 {index} / {total} 项", { index: navigation.index + 1, total: navigation.total })}
             </span>
           ) : null}
           <div className="markdown-lightbox-controls" aria-label={t("大图缩放")}>
-            <button
-              type="button"
-              aria-label={t("缩小")}
-              title={t("缩小（-）")}
-              disabled={zoomPercent <= MIN_ZOOM_PERCENT}
-              onClick={() => setZoomPercent((current) => clampZoom(current - ZOOM_STEP_PERCENT))}
-            >
-              <Minus size={16} />
-            </button>
-            <span aria-live="polite">{Math.round(zoomPercent)}%</span>
-            <button
-              type="button"
-              aria-label={t("放大")}
-              title={t("放大（+）")}
-              disabled={zoomPercent >= MAX_ZOOM_PERCENT}
-              onClick={() => setZoomPercent((current) => clampZoom(current + ZOOM_STEP_PERCENT))}
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label={t("恢复默认大小")}
-              title={t("恢复默认大小（0）")}
-              onClick={() => setZoomPercent(DEFAULT_ZOOM_PERCENT)}
-            >
-              <RotateCcw size={15} />
-            </button>
+            {!isVideo ? (
+              <>
+                <button
+                  type="button"
+                  aria-label={t("缩小")}
+                  title={t("缩小（-）")}
+                  disabled={zoomPercent <= MIN_ZOOM_PERCENT}
+                  onClick={() => setZoomPercent((current) => clampZoom(current - ZOOM_STEP_PERCENT))}
+                >
+                  <Minus size={16} />
+                </button>
+                <span aria-live="polite">{Math.round(zoomPercent)}%</span>
+                <button
+                  type="button"
+                  aria-label={t("放大")}
+                  title={t("放大（+）")}
+                  disabled={zoomPercent >= MAX_ZOOM_PERCENT}
+                  onClick={() => setZoomPercent((current) => clampZoom(current + ZOOM_STEP_PERCENT))}
+                >
+                  <Plus size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("恢复默认大小")}
+                  title={t("恢复默认大小（0）")}
+                  onClick={() => setZoomPercent(DEFAULT_ZOOM_PERCENT)}
+                >
+                  <RotateCcw size={15} />
+                </button>
+              </>
+            ) : null}
             <button
               className="markdown-lightbox-close"
               type="button"
@@ -184,8 +190,18 @@ export function Lightbox({ content, onClose, navigation }: LightboxProps) {
         </header>
         <div className="markdown-lightbox-body">
           <div className="markdown-lightbox-canvas" ref={canvasRef}>
-            <div className="markdown-lightbox-stage" style={stageStyle}>
-              {content.kind === "image" ? (
+            <div className="markdown-lightbox-stage" style={isVideo ? undefined : stageStyle}>
+              {content.kind === "video" ? (
+                <video
+                  key={content.src}
+                  className="markdown-lightbox-video"
+                  src={content.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  preload="metadata"
+                />
+              ) : content.kind === "image" ? (
                 hasImageError ? (
                   <div className="markdown-lightbox-fallback">
                     <ImageOff size={26} aria-hidden="true" />

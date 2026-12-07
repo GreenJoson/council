@@ -25,12 +25,23 @@ const TEXT_EXTENSIONS = new Set([
 ]);
 const SPREADSHEET_EXTENSIONS = new Set([".xlsx", ".csv", ".tsv"]);
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"]);
+const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
+/** 项目视频流式播放上限（默认 200MB，防止恶意或误传超大文件）。 */
+const DEFAULT_VIDEO_PREVIEW_MAX_BYTES = 209_715_200;
 
 export interface ProjectImagePayload {
   bytes: Buffer;
   mime: string;
   name: string;
+}
+
+export interface ProjectVideoPayload {
+  absolutePath: string;
+  mime: string;
+  name: string;
+  byteSize: number;
+  updatedAt: string;
 }
 
 export interface ProjectFileListItem {
@@ -192,6 +203,62 @@ export class ProjectFilePreviewService {
     const mime = sniffAssetMime(bytes);
     if (!mime?.startsWith("image/")) throw new HttpError(415, "该文件内容不是图片，无法显示。");
     return { bytes, mime, name: path.basename(absolute) };
+  }
+
+  /**
+   * 项目内视频只读出站元数据：只嗅探文件头 256 字节，不把整段视频读进内存，
+   * 随后由路由层的 sendInlineFile 按 HTTP Range 206 流式播放。
+   */
+  async video(
+    projectPath: string | undefined,
+    href: string,
+    basePath?: string,
+    maxBytes = DEFAULT_VIDEO_PREVIEW_MAX_BYTES,
+  ): Promise<ProjectVideoPayload> {
+    const { absolute } = await this.#resolve(projectPath, href, basePath);
+    if (!VIDEO_EXTENSIONS.has(path.extname(absolute).toLowerCase())) {
+      throw new HttpError(415, "该文件不是支持的视频格式（仅支持 MP4 / WebM / MOV）。");
+    }
+    let byteSize = 0;
+    let updatedAt = "";
+    let header: Buffer;
+    try {
+      const expected = await stat(absolute);
+      if (!expected.isFile()) throw new HttpError(404, "项目文件不存在或不是普通文件。");
+      if (expected.size > maxBytes) throw new HttpError(413, "视频文件超过播放大小上限。");
+      const handle = await open(absolute, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const info = await handle.stat();
+        if (!info.isFile() || info.dev !== expected.dev || info.ino !== expected.ino) {
+          throw new HttpError(403, "视频文件在校验后发生了变化，无法播放。");
+        }
+        if (info.size > maxBytes) throw new HttpError(413, "视频文件超过播放大小上限。");
+        byteSize = info.size;
+        updatedAt = info.mtime.toISOString();
+        const probeLen = Math.min(info.size, 256);
+        header = Buffer.alloc(probeLen);
+        if (probeLen > 0) {
+          const { bytesRead } = await handle.read(header, 0, probeLen, 0);
+          header = header.subarray(0, bytesRead);
+        }
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(404, "视频文件不可读取，可能已移动或删除。");
+    }
+    const mime = sniffAssetMime(header);
+    if (!mime?.startsWith("video/")) {
+      throw new HttpError(415, "该文件内容不是有效的视频流（MP4 / WebM），无法播放。");
+    }
+    return {
+      absolutePath: absolute,
+      mime,
+      name: path.basename(absolute),
+      byteSize,
+      updatedAt,
+    };
   }
 
   /** 消息里的引用（可能是 file: URL 或百分号编码）先还原成本地路径，再按项目根解析。 */

@@ -17,7 +17,8 @@ import { linkReferencedAssets } from "../../assets/asset-references.js";
 import { logger } from "../../logger.js";
 import { openInSystemBrowser } from "../../project-file-view.js";
 import { normalizeProjectPath } from "../../project-path.js";
-import { sendInlineBytes, sendSuccess } from "../responses.js";
+import { listTopicAssets } from "../../topic-assets.js";
+import { sendInlineBytes, sendInlineFile, sendSuccess } from "../responses.js";
 import {
   acceptDecisionsBodySchema,
   createDecisionBodySchema,
@@ -149,6 +150,22 @@ export function registerTopicRoutes(app: Express, context: HttpRouteContext): vo
     const input = parse(projectFileReferenceSchema, request.query);
     const image = await projectFiles.image(database.getTopic(topicId).projectPath, input.href, input.basePath);
     sendInlineBytes(response, { mime: image.mime, filename: image.name, bytes: image.bytes });
+  });
+
+  app.get("/api/v1/topics/:topicId/files/video", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    const input = parse(projectFileReferenceSchema, request.query);
+    const video = await projectFiles.video(database.getTopic(topicId).projectPath, input.href, input.basePath);
+    sendInlineFile(
+      response,
+      { mime: video.mime, filename: video.name, absolutePath: video.absolutePath, byteSize: video.byteSize },
+      request.headers.range,
+    );
+  });
+
+  app.get("/api/v1/topics/:topicId/assets", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    sendSuccess(response, await listTopicAssets(database, topicId));
   });
 
   app.put("/api/v1/topics/:topicId", (request, response) => {

@@ -12,7 +12,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { ChevronDown, ChevronUp, ImageOff } from "lucide-react";
+import { ChevronDown, ChevronUp, Film, ImageOff, Maximize2 } from "lucide-react";
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -25,7 +25,9 @@ import { MermaidDiagram } from "./MermaidDiagram";
 import {
   isCouncilAssetReference,
   isDirectImageSrc,
+  isVideoPath,
   resolveMarkdownImageSrc,
+  resolveProjectVideoUrl,
   type ResolvedMarkdownImage,
 } from "../data/markdown-images";
 import { isProjectFileLink } from "../data/project-files";
@@ -171,6 +173,24 @@ export function MarkdownContent({
       <h6 className="markdown-heading markdown-heading-6" {...props} />
     ),
     a: ({ node: _node, href, children, ...props }) => {
+      if (href && isProjectFileLink(href) && isVideoPath(href)) return (
+        <button
+          type="button"
+          className="markdown-file-link markdown-video-link"
+          disabled={!topicId}
+          title={t("点击播放视频")}
+          onClick={() => {
+            if (!topicId) return;
+            void resolveProjectVideoUrl(topicId, href, fileBasePath).then((url) => {
+              if (url) {
+                setLightboxContent({ kind: "video", src: url, alt: textOf(children) || href });
+              }
+            });
+          }}
+        >
+          <Film size={14} />{children}
+        </button>
+      );
       if (href && isProjectFileLink(href)) return (
         <button type="button" className="markdown-file-link" disabled={!topicId || !openFile}
           title={t("在软件内预览文件")}
@@ -205,8 +225,8 @@ export function MarkdownContent({
         title={title}
         topicId={topicId}
         basePath={fileBasePath}
-        onOpen={(openedSrc, openedAlt) =>
-          setLightboxContent({ kind: "image", src: openedSrc, alt: openedAlt })}
+        onOpen={(openedSrc, openedAlt, kind) =>
+          setLightboxContent({ kind, src: openedSrc, alt: openedAlt })}
       />
     ),
     // ```mermaid 围栏走独立渲染路径：source 从 fenced code 的纯文本里拍平取得，
@@ -281,7 +301,7 @@ interface MarkdownImageProps {
   title?: string;
   topicId?: string;
   basePath?: string;
-  onOpen: (src: string, alt: string) => void;
+  onOpen: (src: string, alt: string, kind: "image" | "video") => void;
 }
 
 /** undefined = 解析中；null = 当前环境给不出地址（mock / 无议题 / 无服务）。 */
@@ -345,6 +365,33 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
     );
   }
 
+  if (resolved.kind === "video") {
+    return (
+      <span className="markdown-video-card">
+        <video
+          className="markdown-video"
+          src={resolved.full}
+          controls
+          playsInline
+          preload="metadata"
+          title={title || alt || undefined}
+        />
+        <span className="markdown-video-bar">
+          <span className="markdown-video-caption">{alt || t("视频")}</span>
+          <button
+            type="button"
+            className="markdown-video-expand"
+            aria-label={t("全屏播放视频")}
+            onClick={() => onOpen(resolved.full, alt || t("视频"), "video")}
+          >
+            <Maximize2 size={13} />
+            {t("放大播放")}
+          </button>
+        </span>
+      </span>
+    );
+  }
+
   return (
     <img
       className="markdown-image"
@@ -357,7 +404,7 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
         if (!useFull && resolved.full !== resolved.thumbnail) setUseFull(true);
         else setHasError(true);
       }}
-      onClick={() => onOpen(resolved.full, alt)}
+      onClick={() => onOpen(resolved.full, alt, "image")}
     />
   );
 }

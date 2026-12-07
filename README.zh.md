@@ -8,7 +8,7 @@
 
 Council 把 Claude、Codex 和其他已配置 Agent 放进同一个项目、同一个议题。从提案、独立审查、人工决策到隔离实施，不必再靠你在聊天窗口之间反复搬运消息。
 
-当前桌面版本为 **0.16.3**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
+当前桌面版本为 **0.16.4**。打包配置支持 macOS Apple Silicon 和 Intel；本次版本已在 Apple Silicon 上验收。当前构建配置尚未提供 Windows、Linux 桌面安装包。
 
 ## 解决什么问题？
 
@@ -220,6 +220,10 @@ E2E 需要 Python 3、Python Playwright 包及其 Chromium 浏览器，使用临
 ## 更新日志
 
 发布审核记录放在 `docs/`，0.9.2 之前的版本只保留在 git 历史里。
+
+### 0.16.4 — 2026-12-07
+
+议题内新增「资产」Tab，自动汇总本议题已入库资产与讨论消息中提及的项目媒体目录（视频、图片与文档），支持按类型与子目录分类筛选、视频点击直接弹窗播放（`HTTP 206 Range` 流式拖动）、图片大图左右翻看及一键收入项目资产库。升级 `Lightbox` 与 `MarkdownContent`，支持讨论正文内嵌播放项目/资产库视频以及点击 `.mp4`/`.webm`/`.mov` 链接直接弹窗播放。
 
 ### 0.16.3 — 2026-12-07
 

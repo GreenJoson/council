@@ -21,6 +21,11 @@ const ASSET_REFERENCE = /^council-asset:(asset_[A-Za-z0-9_-]+)$/u;
 const ASSET_REFERENCE_GLOBAL = /council-asset:(asset_[A-Za-z0-9_-]+)/gu;
 /** 浏览器可直接加载、无需解析的图片地址。 */
 const DIRECT_IMAGE_SRC = /^(?:https?:|data:)/iu;
+const VIDEO_PATH_PATTERN = /\.(?:mp4|webm|mov|m4v)(?:[?#].*)?$/iu;
+
+export function isVideoPath(src: string): boolean {
+  return VIDEO_PATH_PATTERN.test(src.trim());
+}
 
 export function isCouncilAssetReference(src: string): boolean {
   return ASSET_REFERENCE.test(src.trim());
@@ -53,9 +58,11 @@ export interface MarkdownImageSource {
 }
 
 export interface ResolvedMarkdownImage {
+  /** 媒体类型：默认 image；资产库 video 或项目内 .mp4/.webm/.mov 为 video。 */
+  kind?: "image" | "video";
   /** 缩略图地址；资产没有缩略图时与 full 相同。 */
   thumbnail: string;
-  /** 放大查看使用的原图地址。 */
+  /** 放大查看/播放使用的原文件地址。 */
   full: string;
 }
 
@@ -98,19 +105,42 @@ export async function resolveMarkdownImageSrc(source: MarkdownImageSource): Prom
     const asset = await repository.getAsset(assetId);
     const full = repository.contentUrl(asset);
     if (!full) return undefined;
-    return { thumbnail: repository.thumbnailUrl(asset) ?? full, full };
+    if (asset.kind === "video") {
+      return { kind: "video", thumbnail: full, full };
+    }
+    return { kind: "image", thumbnail: repository.thumbnailUrl(asset) ?? full, full };
   }
   if (!hasScheme(src) && isProjectFileLink(src)) {
     if (!source.topicId) return undefined;
     const baseUrl = await resolveImageApiBaseUrl();
     if (!baseUrl) return undefined;
+    if (isVideoPath(src)) {
+      const url = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/video`, {
+        href: src,
+        basePath: source.basePath,
+      }).toString();
+      return { kind: "video", thumbnail: url, full: url };
+    }
     const url = createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(source.topicId)}/files/image`, {
       href: src,
       basePath: source.basePath,
     }).toString();
-    return { thumbnail: url, full: url };
+    return { kind: "image", thumbnail: url, full: url };
   }
   return undefined;
+}
+
+export async function resolveProjectVideoUrl(
+  topicId: string,
+  href: string,
+  basePath?: string,
+): Promise<string | undefined> {
+  const baseUrl = await resolveImageApiBaseUrl();
+  if (!baseUrl) return undefined;
+  return createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(topicId)}/files/video`, {
+    href,
+    basePath,
+  }).toString();
 }
 
 /**

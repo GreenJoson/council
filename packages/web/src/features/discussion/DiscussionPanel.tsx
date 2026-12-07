@@ -43,6 +43,7 @@ import { MessageCard } from "./MessageCard";
 import { ProductWorkflowView, type ProductWorkflowProps } from "../workflows/ProductWorkflowView";
 import { buildHash } from "../../app/routes";
 import { MessageJumpRail } from "./MessageJumpRail";
+import { TopicAssetsPanel } from "./TopicAssetsPanel";
 import type { BatchDelegationOptions } from "../../components/BatchWorkItemDelegationPanel";
 import { MediaStudioDialog } from "../media/MediaStudioDialog";
 
@@ -96,7 +97,7 @@ export interface DiscussionPanelProps {
   onOpenPipeline?: (pipelineId: string) => void;
 }
 
-type DiscussionTab = "discussion" | "decision" | "tasks" | "workflow" | "metadata";
+type DiscussionTab = "discussion" | "decision" | "tasks" | "assets" | "workflow" | "metadata";
 
 const QUOTE_LINE_LIMIT = 88;
 // scrollTop 可能包含亚像素，scrollHeight 与 clientHeight 则是整数。
@@ -159,6 +160,7 @@ export function DiscussionPanel({
 }: DiscussionPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<DiscussionTab>("discussion");
+  const [topicAssetCount, setTopicAssetCount] = useState<number | null>(null);
   const [workflowDecision, setWorkflowDecision] = useState<string>();
   const [mediaDecision, setMediaDecision] = useState<CouncilDecision | null>(null);
   const [quoteSeed, setQuoteSeed] = useState<QuoteSeed | null>(null);
@@ -177,6 +179,7 @@ export function DiscussionPanel({
   // 切换议题时回到"讨论" tab，避免带着上一个议题的元数据视图
   useEffect(() => {
     setActiveTab(linkedDecisionId ? "decision" : workflowContext?.focusId === undefined ? "discussion" : "workflow");
+    setTopicAssetCount(null);
     setWorkflowDecision(undefined);
     setActiveMessageId(topic.messages[0]?.id);
     setSelectedDecisionIds(new Set());
@@ -509,6 +512,20 @@ export function DiscussionPanel({
               {completedWorkItems}/{totalWorkItems}
             </span>
           </button>
+          <button
+            className={activeTab === "assets" ? "active" : ""}
+            type="button"
+            role="tab"
+            id="assets-tab"
+            aria-selected={activeTab === "assets"}
+            aria-controls="assets-tabpanel"
+            onClick={() => setActiveTab("assets")}
+          >
+            {t("资产")}
+            {topicAssetCount !== null ? (
+              <span className="count-pill">{topicAssetCount}</span>
+            ) : null}
+          </button>
           {workflowContext && <button type="button" role="tab" id="workflow-tab" aria-controls="workflow-tabpanel"
             aria-selected={activeTab === "workflow"} className={activeTab === "workflow" ? "active" : ""}
             onClick={() => {setActiveTab("workflow"); window.location.hash = buildHash({view:"discussion",topicId:topic.id,workflowId:""});}}>
@@ -780,6 +797,20 @@ export function DiscussionPanel({
             delegations={delegations}
             delegationBusyAction={delegationBusyAction}
             onDelegateBatch={onDelegateWorkItems}
+          />
+        </section>
+      ) : activeTab === "assets" ? (
+        <section
+          className="topic-assets-tabpanel"
+          id="assets-tabpanel"
+          role="tabpanel"
+          aria-labelledby="assets-tab"
+          aria-label={t("议题资产")}
+        >
+          <TopicAssetsPanel
+            topicId={topic.id}
+            revision={topic.messages.length}
+            onCountChange={setTopicAssetCount}
           />
         </section>
       ) : (
