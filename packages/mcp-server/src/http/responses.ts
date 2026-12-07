@@ -51,6 +51,15 @@ export interface InlineBytesPayload {
   bytes: Uint8Array;
 }
 
+/** RFC 6266：HTTP 响应头只接受 ASCII，中文/Unicode 文件名通过 filename*=UTF-8'' 编码，避免 Node.js setHeader 抛 ERR_INVALID_CHAR。 */
+function formatInlineDisposition(filename: string): string {
+  const asciiFallback = filename
+    .replace(/["\\\r\n]/gu, "_")
+    .replace(/[^\x20-\x7e]/gu, "_")
+    || "file";
+  return `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
 /** 字节只经这里出站：固定 no-store/nosniff；SVG 沙箱化禁脚本；视频支持 Range 206 拖动播放。 */
 export function sendInlineBytes(
   response: Response,
@@ -58,7 +67,7 @@ export function sendInlineBytes(
   rangeHeader?: string,
 ): void {
   response.setHeader("Content-Type", payload.mime);
-  response.setHeader("Content-Disposition", `inline; filename="${payload.filename.replace(/["\\\r\n]/gu, "_")}"`);
+  response.setHeader("Content-Disposition", formatInlineDisposition(payload.filename));
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
   if (payload.mime === "image/svg+xml") {
@@ -109,7 +118,7 @@ export function sendInlineFile(
   rangeHeader?: string,
 ): void {
   response.setHeader("Content-Type", payload.mime);
-  response.setHeader("Content-Disposition", `inline; filename="${payload.filename.replace(/["\\\r\n]/gu, "_")}"`);
+  response.setHeader("Content-Disposition", formatInlineDisposition(payload.filename));
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Accept-Ranges", "bytes");
