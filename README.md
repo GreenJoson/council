@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.18.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.18.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.18.1 — 2026-12-09
+
+Fixed a Canvas `textBaseline` reset in the Xiaohongshu Card Studio "Cute Scrapbook" cover layout that caused the subtitle to overlap the headline, and increased vertical breathing room between title, subtitle, and photo frame across cover layouts.
 
 ### 0.18.0 — 2026-12-09
 

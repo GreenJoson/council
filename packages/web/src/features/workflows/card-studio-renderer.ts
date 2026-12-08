@@ -408,18 +408,21 @@ function renderCoverSlide(
     ctx.restore();
 
     if (slide.subtitle) {
+      cursorY += 14;
+      ctx.save();
       ctx.fillStyle = theme.muted;
       ctx.font = `500 32px ${SANS_FONT}`;
+      ctx.textBaseline = "top";
       const subLines = wrapTextLines(ctx, slide.subtitle, innerW, 2);
-      cursorY += 4;
       for (const line of subLines) {
         ctx.fillText(line, padX, cursorY);
-        cursorY += 46;
+        cursorY += 48;
       }
+      ctx.restore();
     }
 
-    // 拍立得白框卡片 + 顶部斜贴纸胶带
-    cursorY += 26;
+    // 拍立得白框卡片 + 顶部斜贴纸胶带（预留足够间距，不贴住副标题）
+    cursorY += 34;
     const polaroidH = Math.max(300, contentBottom - cursorY - 76);
     const frameX = padX + 12;
     const frameW = innerW - 24;
@@ -544,16 +547,16 @@ function renderCoverSlide(
     const textW = innerW - 68;
     let bottomY = posterY + posterH - 36;
     drawPillRow(ctx, slide.bullets, textX, bottomY - 14, textW, theme, true);
-    bottomY -= 72;
+    bottomY -= 80;
 
     if (slide.subtitle) {
       ctx.font = `500 32px ${SANS_FONT}`;
       const subLines = wrapTextLines(ctx, slide.subtitle, textW, 2);
-      bottomY -= subLines.length * 44;
-      ctx.fillStyle = "rgba(248, 250, 252, 0.88)";
+      bottomY -= subLines.length * 46;
+      ctx.fillStyle = "rgba(248, 250, 252, 0.90)";
       ctx.textBaseline = "top";
-      subLines.forEach((line, i) => ctx.fillText(line, textX, bottomY + i * 44));
-      bottomY -= 16;
+      subLines.forEach((line, i) => ctx.fillText(line, textX, bottomY + i * 46));
+      bottomY -= 24;
     }
 
     ctx.font = `900 72px ${SANS_FONT}`;
@@ -594,18 +597,19 @@ function renderCoverSlide(
     }
 
     if (slide.subtitle) {
-      cursorY += 6;
+      cursorY += 16;
       ctx.fillStyle = theme.muted;
       ctx.font = `500 32px ${SANS_FONT}`;
+      ctx.textBaseline = "top";
       const subLines = wrapTextLines(ctx, slide.subtitle, innerW, 2);
       for (const line of subLines) {
         ctx.fillText(line, padX, cursorY);
-        cursorY += 46;
+        cursorY += 48;
       }
     }
 
     // 悬浮设备/窗口 Mockup 框
-    cursorY += 24;
+    cursorY += 30;
     const mockH = Math.max(280, contentBottom - cursorY - 76);
     ctx.save();
     ctx.shadowColor = theme.isDark ? "rgba(0,0,0,0.5)" : "rgba(37, 99, 235, 0.16)";
@@ -659,16 +663,17 @@ function renderCoverSlide(
       cursorY += 86;
     }
     if (slide.subtitle) {
+      cursorY += 16;
       ctx.fillStyle = theme.muted;
       ctx.font = `500 32px ${SANS_FONT}`;
+      ctx.textBaseline = "top";
       const subLines = wrapTextLines(ctx, slide.subtitle, innerW, 2);
-      cursorY += 8;
       for (const line of subLines) {
         ctx.fillText(line, padX, cursorY);
-        cursorY += 44;
+        cursorY += 48;
       }
     }
-    cursorY += 24;
+    cursorY += 28;
     const gridH = Math.max(260, contentBottom - cursorY - 64);
     const gap = 18;
     const shown = images.slice(0, 4);
