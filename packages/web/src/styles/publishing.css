@@ -69,6 +69,24 @@
   box-shadow: 0 8px 20px rgba(255, 36, 66, 0.32);
 }
 
+.pub-copy-ai-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pub-agent-select {
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.16));
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  max-width: 240px;
+}
+
 .pub-btn-ai {
   border: 1px solid rgba(124, 58, 237, 0.28);
   border-radius: 9px;

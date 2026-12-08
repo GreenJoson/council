@@ -187,12 +187,45 @@ function mapLibraryAsset(asset: Asset): TopicAssetItem {
   };
 }
 
-function hashFileSha256(filePath: string): Promise<string> {
+const SHA256_CACHE = new Map<string, string>();
+const MAX_SHA256_CACHE_ENTRIES = 2048;
+
+const TOPIC_ASSETS_CACHE = new Map<string, {
+  contentRevision: number;
+  expiresAt: number;
+  result: TopicAssetsResult;
+}>();
+const TOPIC_ASSETS_CACHE_TTL_MS = 3_000;
+
+export function invalidateTopicAssetsCache(topicId?: string): void {
+  if (topicId) {
+    TOPIC_ASSETS_CACHE.delete(topicId);
+  } else {
+    TOPIC_ASSETS_CACHE.clear();
+  }
+}
+
+function hashFileSha256(filePath: string, size?: number, mtimeIso?: string): Promise<string> {
+  const cacheKey = size !== undefined && mtimeIso ? `${filePath}|${String(size)}|${mtimeIso}` : undefined;
+  if (cacheKey) {
+    const cached = SHA256_CACHE.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+  }
   return new Promise((resolve, reject) => {
     const hash = createHash("sha256");
     const stream = createReadStream(filePath);
     stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on("end", () => {
+      const digest = hash.digest("hex");
+      if (cacheKey) {
+        if (SHA256_CACHE.size >= MAX_SHA256_CACHE_ENTRIES) {
+          const oldest = SHA256_CACHE.keys().next().value;
+          if (oldest) SHA256_CACHE.delete(oldest);
+        }
+        SHA256_CACHE.set(cacheKey, digest);
+      }
+      resolve(digest);
+    });
     stream.on("error", reject);
   });
 }
@@ -201,6 +234,12 @@ export async function listTopicAssets(
   database: CouncilDatabase,
   topicId: string,
 ): Promise<TopicAssetsResult> {
+  const contentRevision = database.getRevisions().content;
+  const cached = TOPIC_ASSETS_CACHE.get(topicId);
+  const now = Date.now();
+  if (cached && cached.contentRevision === contentRevision && cached.expiresAt > now) {
+    return cached.result;
+  }
   const detail = database.getTopicDetail(topicId, 500);
   const projectPath = detail.topic.projectPath;
   const items: TopicAssetItem[] = [];
@@ -288,7 +327,7 @@ export async function listTopicAssets(
         const sameSize = projectAssetsBySize.get(size);
         if (sameSize && sameSize.length > 0) {
           try {
-            const digest = await hashFileSha256(absPath);
+            const digest = await hashFileSha256(absPath, size, mtimeIso);
             const matched = sameSize.find((candidate) => candidate.sha256 === digest);
             if (matched) {
               matchedAssetId = matched.id;
@@ -412,11 +451,20 @@ export async function listTopicAssets(
     document: items.filter((item) => item.kind === "document").length,
   };
 
-  return {
+  const result: TopicAssetsResult = {
     topicId,
     ...(projectPath ? { projectPath } : {}),
     counts,
     categories: categoryOrder,
     items,
   };
+  if (TOPIC_ASSETS_CACHE.size >= 48) {
+    TOPIC_ASSETS_CACHE.clear();
+  }
+  TOPIC_ASSETS_CACHE.set(topicId, {
+    contentRevision,
+    expiresAt: Date.now() + TOPIC_ASSETS_CACHE_TTL_MS,
+    result,
+  });
+  return result;
 }

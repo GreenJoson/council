@@ -5,6 +5,7 @@
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
+mod embedded_browser;
 mod orchestration;
 mod settings;
 mod validation;
@@ -896,7 +897,14 @@ pub fn run() {
             get_status,
             get_orchestration_config,
             check_orchestration_service,
-            start_orchestration_service
+            start_orchestration_service,
+            embedded_browser::embedded_browser_open,
+            embedded_browser::embedded_browser_set_bounds,
+            embedded_browser::embedded_browser_hide_all,
+            embedded_browser::embedded_browser_navigate,
+            embedded_browser::embedded_browser_reload,
+            embedded_browser::embedded_browser_go_back,
+            embedded_browser::embedded_browser_eval
         ])
         .build(tauri::generate_context!())
         .expect("Council 桌面应用启动失败")

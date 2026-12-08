@@ -25,13 +25,18 @@ import {
   type PublishTask,
 } from "../../data/publish";
 import { loadTopicAssets, type TopicAssetItem } from "../../data/topic-assets";
+import { isEmbeddedBrowserAvailable } from "../../data/embedded-browser";
+import { useRightDock } from "../../contexts/RightDockContext";
+import { usePublishCopyAgent } from "../../hooks/usePublishCopyAgent";
 import { useI18n } from "../../i18n/I18nProvider";
+import type { OrchestrationAdapter } from "../../types/orchestration";
 import { CardStudioModal, type CardStudioExportPayload } from "./CardStudioModal";
 import "../../styles/publishing.css";
 
 interface PublishingWorkflowPanelProps {
   topicId: string;
   topicTitle: string;
+  agents?: OrchestrationAdapter[];
 }
 
 const STATUS_LABELS: Record<PublishTask["status"], string> = {
@@ -52,8 +57,12 @@ function toMediaRef(item: TopicAssetItem): PublishMediaRef {
   };
 }
 
-export function PublishingWorkflowPanel({ topicId, topicTitle }: PublishingWorkflowPanelProps) {
+export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: PublishingWorkflowPanelProps) {
   const { t } = useI18n();
+  const rightDock = useRightDock();
+  const [copyAgentId, setCopyAgentId] = usePublishCopyAgent();
+  const nativeBrowser = useMemo(() => isEmbeddedBrowserAvailable(), []);
+  const availableAgents = useMemo(() => agents.filter((a) => a.available), [agents]);
   const [platforms, setPlatforms] = useState<PublishPlatformInfo[]>([]);
   const [browserAvailable, setBrowserAvailable] = useState(true);
   const [browserName, setBrowserName] = useState<string>();
@@ -211,12 +220,22 @@ export function PublishingWorkflowPanel({ topicId, topicTitle }: PublishingWorkf
   }
 
   async function handleOpenLogin(platformId: PublishPlatformId) {
+    const spec = platformNameMap.get(platformId);
+    // 桌面端优先直接在右侧可收缩边栏的原生内置浏览器打开，方便边看素材边扫码登录
+    if (nativeBrowser && spec) {
+      rightDock.openBrowser({
+        platformId,
+        url: spec.loginUrl,
+        navigate: true,
+      });
+      setNotice(`${spec.name} ${t("已在右侧边栏打开，直接扫码即可登录（登录态自动保留）。")}`);
+      return;
+    }
     setBusyAction(`login:${platformId}`);
     setError(undefined);
     setNotice(undefined);
     try {
       await openPlatformLoginWindow(platformId);
-      const spec = platformNameMap.get(platformId);
       setNotice(
         `${spec?.name ?? platformId} ${t("登录窗口已打开，扫码登录后状态会自动持久保存。")}`,
       );
@@ -232,22 +251,31 @@ export function PublishingWorkflowPanel({ topicId, topicTitle }: PublishingWorkf
   async function handleGenerateCopy() {
     setBusyAction("copy");
     setError(undefined);
-    setNotice(undefined);
+    const chosen = availableAgents.find((a) => a.id === copyAgentId);
+    setNotice(
+      chosen
+        ? `${t("正在调用")}「${chosen.label}${chosen.providerName ? ` · ${chosen.providerName}` : ""}」${t("生成各平台文案…")}`
+        : t("正在调用最快的可用 AI 生成各平台文案…"),
+    );
     try {
       const result = await generateTopicPublishCopy(topicId, {
         platforms: selectedPlatforms,
         mode,
         mediaNames: selectedMedia.map((m) => m.name),
         includeCardDeck: false,
+        ...(copyAgentId ? { agentId: copyAgentId } : {}),
       });
       setPerPlatformCopy(result.copies);
       const primary = result.copies[selectedPlatforms[0]!] ?? Object.values(result.copies)[0];
       if (primary) {
         applyCopyToEditor(primary);
       }
+      const usedAgent = result.agentId
+        ? availableAgents.find((a) => a.id === result.agentId)
+        : undefined;
       setNotice(
         result.source === "agent"
-          ? t("已为所选平台分别生成原生文案与话题标签，切换上方平台标签可微调。")
+          ? `${t("已由")}「${usedAgent ? `${usedAgent.label}${usedAgent.providerName ? ` · ${usedAgent.providerName}` : ""}` : (result.agentId ?? "AI")}」${t("生成原生文案与话题标签，切换上方平台标签可微调。")}`
           : t("已按议题要点生成各平台文案模板，可直接修改后发布。"),
       );
     } catch (err) {
@@ -625,14 +653,32 @@ export function PublishingWorkflowPanel({ topicId, topicTitle }: PublishingWorkf
                 );
               })}
             </div>
-            <button
-              type="button"
-              className="pub-btn-ai"
-              disabled={Boolean(busyAction)}
-              onClick={() => void handleGenerateCopy()}
-            >
-              {busyAction === "copy" ? t("AI 生成中…") : `✦ ${t("AI 一键生成各平台文案")}`}
-            </button>
+            <div className="pub-copy-ai-controls">
+              <select
+                className="pub-agent-select"
+                value={copyAgentId}
+                disabled={Boolean(busyAction)}
+                onChange={(e) => setCopyAgentId(e.target.value)}
+                aria-label={t("选择文案 AI 模型")}
+                title={t("选择用来生成文案的 AI（可选更便宜或更快的模型）")}
+              >
+                <option value="">{t("文案 AI：自动（优先最快）")}</option>
+                {availableAgents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.label}
+                    {agent.providerName ? ` · ${agent.providerName}` : ""}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="pub-btn-ai"
+                disabled={Boolean(busyAction)}
+                onClick={() => void handleGenerateCopy()}
+              >
+                {busyAction === "copy" ? t("AI 生成中…") : `✦ ${t("AI 一键生成各平台文案")}`}
+              </button>
+            </div>
           </div>
 
           <div className="pub-form-grid">
@@ -841,6 +887,7 @@ export function PublishingWorkflowPanel({ topicId, topicTitle }: PublishingWorkf
           topicId={topicId}
           topicTitle={topicTitle}
           imageAssets={imageAssets}
+          agents={availableAgents}
           onClose={() => setStudioOpen(false)}
           onExported={handleStudioExported}
         />

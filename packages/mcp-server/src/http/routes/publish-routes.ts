@@ -24,6 +24,7 @@ import {
 } from "../../publish/publish-catalog.js";
 import { generatePublishCopyAndDeck } from "../../publish/publish-copywriter.js";
 import { saveExportedCardPng } from "../../publish/publish-export.js";
+import { invalidateTopicAssetsCache } from "../../topic-assets.js";
 import {
   PublishTaskStore,
   type PublishMediaRef,
@@ -116,9 +117,15 @@ export function registerPublishRoutes(app: Express, context: HttpRouteContext): 
     ? {
         listAvailableAgentIds: async () => {
           const snapshot = (await orchestration.capabilitiesFresh()) as {
-            adapters?: ReadonlyArray<{ id: string; available: boolean }>;
+            adapters?: ReadonlyArray<{ id: string; available: boolean; transportKind?: string }>;
           };
-          return (snapshot.adapters ?? []).filter((item) => item.available).map((item) => item.id);
+          const available = (snapshot.adapters ?? []).filter((item) => item.available);
+          // 自动模式优先把轻快的 HTTP OpenAI 兼容 API 排在前面，避免默认拉起重型 CLI 子进程拖慢文案生成
+          available.sort((a, b) => {
+            const rank = (kind?: string) => (kind === "openai-compatible" ? 0 : 1);
+            return rank(a.transportKind) - rank(b.transportKind);
+          });
+          return available.map((item) => item.id);
         },
         invokeOneShot: async (input) => await orchestration.invokeOneShot(input),
       }
@@ -274,6 +281,7 @@ export function registerPublishRoutes(app: Express, context: HttpRouteContext): 
         fileName: query.filename,
         bytes: request.body,
       });
+      invalidateTopicAssetsCache(topicId);
       sendSuccess(response, saved, "卡片 PNG 已保存到项目目录。", 201);
     },
   );

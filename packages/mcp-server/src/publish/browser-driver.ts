@@ -37,13 +37,27 @@ const LINUX_BROWSERS = [
   "/usr/bin/chromium-browser",
 ];
 
+let cachedBrowserKey: string | undefined;
+let cachedBrowserPath: string | undefined;
+
 export function resolveInstalledBrowser(): string | undefined {
-  const configured = process.env.COUNCIL_PUBLISH_BROWSER_COMMAND?.trim();
-  if (configured && existsSync(configured)) return configured;
+  const configured = process.env.COUNCIL_PUBLISH_BROWSER_COMMAND?.trim() ?? "";
+  if (cachedBrowserKey === configured) {
+    return cachedBrowserPath;
+  }
+  cachedBrowserKey = configured;
+  if (configured && existsSync(configured)) {
+    cachedBrowserPath = configured;
+    return cachedBrowserPath;
+  }
   const list = process.platform === "darwin" ? MACOS_BROWSERS : process.platform === "linux" ? LINUX_BROWSERS : [];
   for (const candidate of list) {
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) {
+      cachedBrowserPath = candidate;
+      return cachedBrowserPath;
+    }
   }
+  cachedBrowserPath = undefined;
   return undefined;
 }
 
@@ -399,6 +413,11 @@ export class PersistentBrowserDriver {
     return executablePath ? { available: true, executablePath } : { available: false };
   }
 
+  readonly #profileStatusCache = new Map<
+    PublishPlatformId,
+    { expiresAt: number; value: { hasProfile: boolean; sessionRunning: boolean; lastUpdatedAt?: string } }
+  >();
+
   /** 根据持久目录中是否已有非空 Cookies 文件估算平台是否已保存过登录态。 */
   getBrowserExecutable(): string | undefined {
     return resolveInstalledBrowser();
@@ -409,6 +428,11 @@ export class PersistentBrowserDriver {
     sessionRunning: boolean;
     lastUpdatedAt?: string;
   }> {
+    const cached = this.#profileStatusCache.get(platformId);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) {
+      return cached.value;
+    }
     const dir = this.profileDir(platformId);
     const cookieCandidates = [
       path.join(dir, "Default", "Network", "Cookies"),
@@ -429,7 +453,9 @@ export class PersistentBrowserDriver {
     if (!sessionRunning && instance) {
       this.#instances.delete(platformId);
     }
-    return { hasProfile, sessionRunning, ...(lastUpdatedAt ? { lastUpdatedAt } : {}) };
+    const value = { hasProfile, sessionRunning, ...(lastUpdatedAt ? { lastUpdatedAt } : {}) };
+    this.#profileStatusCache.set(platformId, { expiresAt: Date.now() + 2_000, value });
+    return value;
   }
 
   async #isPortAlive(port: number): Promise<boolean> {
@@ -490,6 +516,7 @@ export class PersistentBrowserDriver {
 
   /** 打开平台窗口供用户扫码登录（持久保存 Cookie）。 */
   async openPlatformWindow(platformId: PublishPlatformId, url: string): Promise<void> {
+    this.#profileStatusCache.delete(platformId);
     const existed = this.#instances.get(platformId);
     const alreadyRunning = existed ? await this.#isPortAlive(existed.port) : false;
     const port = await this.#ensureBrowser(platformId, url);

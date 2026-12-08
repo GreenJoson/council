@@ -70,8 +70,8 @@ export class WorkItemRepository {
         ) AS open_blocking
       FROM work_items AS item
       WHERE topic_id IN (${placeholders})
-        AND NOT EXISTS (
-          SELECT 1 FROM work_items AS child WHERE child.parent_id = item.id
+        AND item.id NOT IN (
+          SELECT parent_id FROM work_items WHERE parent_id IS NOT NULL
         )
       GROUP BY topic_id
     `).all(...topicIds) as unknown as WorkItemProgressRow[];

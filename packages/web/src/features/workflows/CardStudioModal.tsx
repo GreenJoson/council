@@ -16,7 +16,10 @@ import {
   type PublishMediaRef,
 } from "../../data/publish";
 import type { TopicAssetItem } from "../../data/topic-assets";
+import { useRightDock } from "../../contexts/RightDockContext";
+import { usePublishCopyAgent } from "../../hooks/usePublishCopyAgent";
 import { useI18n } from "../../i18n/I18nProvider";
+import type { OrchestrationAdapter } from "../../types/orchestration";
 import {
   CARD_ASPECTS,
   CARD_SCENE_PRESETS,
@@ -45,6 +48,7 @@ interface CardStudioModalProps {
   topicId: string;
   topicTitle: string;
   imageAssets: TopicAssetItem[];
+  agents?: OrchestrationAdapter[];
   onClose: () => void;
   onExported: (payload: CardStudioExportPayload) => void;
 }
@@ -104,10 +108,16 @@ export function CardStudioModal({
   topicId,
   topicTitle,
   imageAssets,
+  agents = [],
   onClose,
   onExported,
 }: CardStudioModalProps) {
   const { t } = useI18n();
+  const { suspendEmbeddedBrowser } = useRightDock();
+  const [copyAgentId, setCopyAgentId] = usePublishCopyAgent();
+
+  // 打开工坊全屏弹窗期间自动挂起右侧原生子 WebView，避免系统层窗口遮挡弹窗
+  useEffect(() => suspendEmbeddedBrowser(), [suspendEmbeddedBrowser]);
   const [deck, setDeck] = useState<GeneratedCardDeck>(() => buildInitialDeck(topicTitle));
   const [activeIndex, setActiveIndex] = useState(0);
   const [aspectId, setAspectId] = useState<CardAspectId>("3:4");
@@ -145,20 +155,24 @@ export function CardStudioModal({
     };
   }, [selectedImageUrls]);
 
-  // 实时绘制当前卡片预览
+  // 实时绘制当前卡片预览（0.5x 缩放 + rAF 合并，输入文字零卡顿，导出 PNG 时使用 1.0x 全高清）
   useEffect(() => {
     const canvas = previewCanvasRef.current;
     if (!canvas || !activeSlide) return;
-    renderSlideToCanvas(canvas, {
-      slide: activeSlide,
-      slideIndex: safeIndex,
-      totalSlides: deck.slides.length,
-      brandName: deck.brandName,
-      aspectId,
-      themeId,
-      coverLayout,
-      images: loadedImages,
+    const rafId = window.requestAnimationFrame(() => {
+      renderSlideToCanvas(canvas, {
+        slide: activeSlide,
+        slideIndex: safeIndex,
+        totalSlides: deck.slides.length,
+        brandName: deck.brandName,
+        aspectId,
+        themeId,
+        coverLayout,
+        images: loadedImages,
+        scale: 0.5,
+      });
     });
+    return () => window.cancelAnimationFrame(rafId);
   }, [activeSlide, safeIndex, deck.slides.length, deck.brandName, aspectId, themeId, coverLayout, loadedImages]);
 
   const activeAspect = useMemo(
@@ -245,6 +259,7 @@ export function CardStudioModal({
         mediaNames: imageAssets.slice(0, 6).map((item) => item.name),
         angle: angle.trim() || undefined,
         includeCardDeck: true,
+        ...(copyAgentId ? { agentId: copyAgentId } : {}),
       });
       if (result.cardDeck) {
         setDeck(result.cardDeck);
@@ -330,6 +345,22 @@ export function CardStudioModal({
             </span>
           </div>
           <div className="pub-studio-header-actions">
+            <select
+              className="pub-agent-select"
+              value={copyAgentId}
+              disabled={generating || exporting}
+              onChange={(e) => setCopyAgentId(e.target.value)}
+              aria-label={t("选择文案 AI 模型")}
+              title={t("选择用来生成卡片与文案的 AI（可选更便宜或更快的模型）")}
+            >
+              <option value="">{t("文案 AI：自动（优先最快）")}</option>
+              {agents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.label}
+                  {agent.providerName ? ` · ${agent.providerName}` : ""}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               className="pub-btn-ai"

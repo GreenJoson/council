@@ -71,7 +71,7 @@ export function ProductWorkflowView({
   if (topicId && !decisionId && !focusId) {
     return (
       <section className="wf-topic wf-topic-publish">
-        <PublishingWorkflowPanel topicId={topicId} topicTitle={topicTitle} />
+        <PublishingWorkflowPanel topicId={topicId} topicTitle={topicTitle} agents={agents} />
       </section>
     );
   }

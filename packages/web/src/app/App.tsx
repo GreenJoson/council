@@ -12,9 +12,11 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentPortraitProvider } from "../components/AgentPortrait";
 import { ConversationList } from "../components/ConversationList";
+import { RightSideDock } from "../components/RightSideDock";
+import { RightDockContext, type RightDockBrowserTarget, type RightDockTab } from "../contexts/RightDockContext";
 import { CreateTopicDialog } from "../features/discussion/CreateTopicDialog";
 import type { DecisionRecordFocusRequest } from "../features/decisions/DecisionRecordsView";
 import { DesktopSetup } from "../components/DesktopSetup";
@@ -102,9 +104,63 @@ export default function App() {
   const [isManualDecisionOpen, setIsManualDecisionOpen] = useState(false);
   const [isTopicsOpen, setIsTopicsOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
-  const [isContextCollapsed, setIsContextCollapsed] = useState(false);
+  const [isContextCollapsed, setIsContextCollapsed] = useState(true);
   const [isModelRouterOpen, setIsModelRouterOpen] = useState(false);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
+  const [rightDockOpen, setRightDockOpen] = useState(false);
+  const [rightDockTab, setRightDockTab] = useState<RightDockTab>("browser");
+  const [rightDockPlatform, setRightDockPlatform] = useState("weixin-channels");
+  const [rightDockUrl, setRightDockUrl] = useState("https://channels.weixin.qq.com/platform/post/create");
+  const [rightDockNavNonce, setRightDockNavNonce] = useState(0);
+  const [rightDockSuspendCount, setRightDockSuspendCount] = useState(0);
+
+  const openRightDockBrowser = useCallback((target: RightDockBrowserTarget) => {
+    setRightDockPlatform(target.platformId);
+    setRightDockUrl(target.url);
+    if (target.navigate !== false) {
+      setRightDockNavNonce((n) => n + 1);
+    }
+    setRightDockTab("browser");
+    setRightDockOpen(true);
+  }, []);
+
+  const suspendEmbeddedBrowser = useCallback(() => {
+    setRightDockSuspendCount((n) => n + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setRightDockSuspendCount((n) => Math.max(0, n - 1));
+    };
+  }, []);
+
+  // ⌘B / Ctrl+B 快速展开或收缩右侧边栏（内置浏览器与快捷设置）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setRightDockOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const rightDockContextValue = useMemo(
+    () => ({
+      isOpen: rightDockOpen,
+      activeTab: rightDockTab,
+      openBrowser: openRightDockBrowser,
+      openSettings: () => {
+        setRightDockTab("settings");
+        setRightDockOpen(true);
+      },
+      toggleDock: () => setRightDockOpen((prev) => !prev),
+      closeDock: () => setRightDockOpen(false),
+      suspendEmbeddedBrowser,
+    }),
+    [rightDockOpen, rightDockTab, openRightDockBrowser, suspendEmbeddedBrowser],
+  );
   // null = 对话框关闭；字符串 = 从编辑器带来的草稿（可为空串）
   const [taskDraft, setTaskDraft] = useState<string | null>(null);
   const [pipelineDraft, setPipelineDraft] = useState<string | null>(null);
@@ -171,11 +227,20 @@ export default function App() {
   // 主区都退化为单栏（讨论列独占），共用同一个修饰类
   const showsSingleColumn = route.view !== "discussion" || !selectedTopic || isContextCollapsed;
 
+  const anyShellModalOpen =
+    isCreateDialogOpen ||
+    isManualDecisionOpen ||
+    isModelRouterOpen ||
+    isPreferencesOpen ||
+    taskDraft !== null ||
+    pipelineDraft !== null;
+
   return (
+    <RightDockContext.Provider value={rightDockContextValue}>
     <AgentPortraitProvider entries={orch.orchestration?.capabilities?.agentAvatars}>
     <ExecutionRepositoryContext.Provider value={orchestrationRepository}>
     <ProjectFilesProvider projectKey={`${desktopSettings?.logLibrary ?? ""}:${desktopSettings?.currentProjectPath ?? workspace.project.id}`}>
-    <div className="app-shell">
+    <div className={`app-shell ${rightDockOpen ? "has-right-dock" : ""}`}>
       <NavRail activeView={route.view} activeTopicId={content.activeTopicId || undefined}
         activeAgentCount={orch.orchestration?.activity?.activeAgents}
         attentionCount={orch.orchestration?.activity?.attention}
@@ -207,6 +272,25 @@ export default function App() {
           dispatchedPipelinesByMessage={dispatchedPipelinesByMessage}
           onOpenPipeline={(pipelineId) => navigate({ view: "pipelines", pipelineId })} />
       </div>
+      <RightSideDock
+        isOpen={rightDockOpen}
+        activeTab={rightDockTab}
+        platformId={rightDockPlatform}
+        url={rightDockUrl}
+        navNonce={rightDockNavNonce}
+        suspended={anyShellModalOpen || rightDockSuspendCount > 0}
+        agents={delegationAgents}
+        themePreference={themePreference}
+        onThemeChange={setThemePreference}
+        onSelectTab={setRightDockTab}
+        onSelectPlatform={(pid, nextUrl, shouldNav) =>
+          openRightDockBrowser({ platformId: pid, url: nextUrl, navigate: shouldNav })
+        }
+        onToggleOpen={() => setRightDockOpen((prev) => !prev)}
+        onClose={() => setRightDockOpen(false)}
+        onOpenModelRouter={() => setIsModelRouterOpen(true)}
+        onOpenPreferences={() => setIsPreferencesOpen(true)}
+      />
       {(isTopicsOpen || isInspectorOpen) ? (
         <button className="panel-scrim" type="button" aria-label={t("关闭侧边面板")}
           onClick={() => { setIsTopicsOpen(false); setIsInspectorOpen(false); }} />
@@ -252,5 +336,6 @@ export default function App() {
     </ProjectFilesProvider>
     </ExecutionRepositoryContext.Provider>
     </AgentPortraitProvider>
+    </RightDockContext.Provider>
   );
 }

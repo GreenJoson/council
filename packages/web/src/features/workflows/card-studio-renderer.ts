@@ -870,14 +870,21 @@ export function renderSlideToCanvas(
     themeId: CardThemeId;
     coverLayout: CoverLayoutId;
     images: readonly HTMLImageElement[];
+    /** 渲染缩放比：实时预览可用 0.5（4 倍像素提速），导出 PNG 时用 1.0 全高清。 */
+    scale?: number;
   },
 ): void {
   const aspect = CARD_ASPECTS.find((item) => item.id === options.aspectId) ?? CARD_ASPECTS[0]!;
   const theme = CARD_THEMES.find((item) => item.id === options.themeId) ?? CARD_THEMES[0]!;
-  canvas.width = aspect.width;
-  canvas.height = aspect.height;
+  const scale = options.scale ?? 1;
+  canvas.width = Math.round(aspect.width * scale);
+  canvas.height = Math.round(aspect.height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  ctx.save();
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
 
   drawBackground(ctx, aspect.width, aspect.height, theme);
   const box = drawInnerCardShell(ctx, aspect.width, aspect.height, theme);
@@ -905,6 +912,7 @@ export function renderSlideToCanvas(
   } else {
     renderContentSlide(ctx, options.slide, theme, box, contentTop, contentBottom);
   }
+  ctx.restore();
 }
 
 export async function loadHtmlImage(url: string): Promise<HTMLImageElement | undefined> {

@@ -103,6 +103,9 @@ export class CouncilDatabase {
       this.#database.exec("PRAGMA foreign_keys = ON;");
       this.#database.exec("PRAGMA journal_mode = WAL;");
       this.#database.exec("PRAGMA synchronous = NORMAL;");
+      this.#database.exec("PRAGMA cache_size = -16000;");
+      this.#database.exec("PRAGMA temp_store = MEMORY;");
+      this.#database.exec("PRAGMA mmap_size = 134217728;");
       this.#database.exec(`PRAGMA busy_timeout = ${String(busyTimeoutMs)};`);
       assertCouncilSchema(this.#database);
     } catch (error) {
@@ -234,13 +237,26 @@ export class CouncilDatabase {
     return this.#topics.getDetail(topicId, messageLimit, messageOffset);
   }
 
+  readonly #topicListCache = new Map<string, PaginatedTopics>();
+
   listTopics(input: {
     projectPath?: string;
     status?: TopicStatus;
     limit: number;
     offset: number;
   }): PaginatedTopics {
-    return this.#topics.list(input);
+    const rev = this.getRevisions().content;
+    const key = `${String(rev)}|${input.projectPath ?? ""}|${input.status ?? ""}|${String(input.limit)}|${String(input.offset)}`;
+    const cached = this.#topicListCache.get(key);
+    if (cached) {
+      return cached;
+    }
+    const result = this.#topics.list(input);
+    if (this.#topicListCache.size >= 32) {
+      this.#topicListCache.clear();
+    }
+    this.#topicListCache.set(key, result);
+    return result;
   }
 
   // ------------------------------------------------------------

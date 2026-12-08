@@ -180,6 +180,7 @@ export async function generateTopicPublishCopy(
     mediaNames: string[];
     angle?: string;
     includeCardDeck?: boolean;
+    agentId?: string;
   },
 ): Promise<PublishCopyResponse> {
   const url = createApiUrl(await requireBaseUrl(), `/api/v1/topics/${encodeURIComponent(topicId)}/publish/copy`);

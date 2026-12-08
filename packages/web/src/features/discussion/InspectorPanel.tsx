@@ -29,9 +29,7 @@ import type {
   OrchestrationSnapshot,
 } from "../../types/orchestration";
 import { useI18n } from "../../i18n/I18nProvider";
-import { AutoRoundsPanel } from "./AutoRoundsPanel";
 import { DiscussionMembers } from "./DiscussionMembers";
-import { CyclePanel } from "./CyclePanel";
 import { ImplementationSummary } from "../../components/ImplementationProgress";
 import {
   AgentAvatar,
@@ -83,18 +81,7 @@ export function InspectorPanel({
   onOpenDecision,
   onClose,
   orchestration,
-  orchestrationBusyAction,
   onUpdateMember,
-  onStartCycle,
-  onAnswerCycleQuestion,
-  onSubmitFixes,
-  onAbandonCycle,
-  onStartRun,
-  onApproveRun,
-  onCancelRun,
-  onRecoverRun,
-  onCloseRuntimeBinding,
-  onReopenRuntimeBinding,
   expandedSections,
   onToggleSection,
 }: InspectorPanelProps) {
@@ -116,22 +103,6 @@ export function InspectorPanel({
       </div>
 
       <DiscussionMembers key={topic.id} snapshot={orchestration?.activeTopicId === topic.id ? orchestration : null} update={onUpdateMember} />
-      <details key={"cycle-" + topic.id + (orchestration?.cycle?.cycle.status ?? "")} open={orchestration?.cycle?.cycle.status === "active"}>
-        <summary>{t("结构化圆桌")}</summary>
-      <CyclePanel
-        topicId={topic.id}
-        initiatorActorId={topic.owner}
-        isTopicOpen={topic.status !== "decided" && topic.status !== "closed"}
-        snapshot={orchestration}
-        busyAction={orchestrationBusyAction}
-        onStart={onStartCycle}
-        onAnswer={onAnswerCycleQuestion}
-        onSubmitFixes={onSubmitFixes}
-        onAbandon={onAbandonCycle}
-        onRecordManualDecision={onRecordManualDecision}
-      />
-
-      </details>
 
       {leadDecision ? (
         <section className="decision-card decision-package-summary-card">
@@ -198,19 +169,6 @@ export function InspectorPanel({
       )}
 
       <ImplementationSummary topic={topic} />
-
-      <AutoRoundsPanel
-        topicId={topic.id}
-        isTopicOpen={topic.status !== "decided" && topic.status !== "closed"}
-        snapshot={orchestration}
-        busyAction={orchestrationBusyAction}
-        onStart={onStartRun}
-        onApprove={onApproveRun}
-        onCancel={onCancelRun}
-        onRecover={onRecoverRun}
-        onCloseBinding={onCloseRuntimeBinding}
-        onReopenBinding={onReopenRuntimeBinding}
-      />
 
       <dl className="summary-grid">
         <div>

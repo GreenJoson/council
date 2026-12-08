@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.17.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.18.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,12 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.18.0 — 2026-12-09
+
+- **Global Collapsible Right Sidebar (Native Embedded Browser + Quick Settings)**: Added an Orca/Codex-style collapsible (`⌘B`) and resizable right-side dock embedding native Tauri 2 Child WebViews with isolated persistent per-platform `WKWebsiteDataStore` sessions for WeChat Channels, Xiaohongshu, Douyin, Bilibili, and Kuaishou — click Sign In to scan QR codes directly inside the right panel, with automatic suspension while modals are open. Removed the cluttered "Structured Roundtable" and "Activity Status" blocks from the discussion inspector and added quick settings (Default AI Copywriter, Theme, Language) to the right dock.
+- **Configurable AI Copywriter Selector**: Freely select any configured Agent/model in the Publisher, Xiaohongshu Card Studio, or Right Sidebar quick settings to pick faster or lower-cost models; Auto mode prioritizes fast OpenAI-compatible API agents with single-turn zero-tool prompts.
+- **End-to-End Performance Optimization**: Enabled SQLite page cache, in-memory temp store, and mmap across Node & Rust; replaced O(N²) correlated `NOT EXISTS` in work-item progress queries with O(N) filtering; added `content_revision`-keyed topic list caching, `(path, size, mtime)` SHA-256 caching + short-TTL topic asset caching, platform probe caching, and 0.5x `requestAnimationFrame` canvas live previews (while keeping full 1080×1440 PNG export), delivering 15x–100x+ speedups on hot read paths.
 
 ### 0.17.1 — 2026-12-09
 
