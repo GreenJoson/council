@@ -9,11 +9,12 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Maximize2, RefreshCw, Sparkles, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, Maximize2, RefreshCw, Sparkles, Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buildHash } from "../../app/routes";
 import { Lightbox } from "../../components/Lightbox";
 import type { AssetRepository } from "../../data/assets/asset-repository";
+import { revealLibraryAsset } from "../../data/topic-assets";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { Asset, AssetLink } from "../../types/assets";
 import {
@@ -129,6 +130,17 @@ export function AssetDetail({ repository, assetId, revision, sequence, agents = 
         <h1>{t(ASSET_KIND_LABELS[asset.kind])} · <code>{asset.id}</code></h1>
         {asset.deletedAt ? <span className="asset-deleted-pill">{t("已删除")}</span> : null}
         {current.length > 0 ? <span className="asset-final-badge"><Star size={11} />{t("最终稿")}</span> : null}
+        {!asset.deletedAt ? (
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            onClick={() => { void revealLibraryAsset(asset.id).catch(() => undefined); }}
+            title={t("在访达中显示")}
+          >
+            <FolderOpen size={14} />
+            {t("在访达中显示")}
+          </button>
+        ) : null}
         {neighbors && neighbors.total > 1 ? (
           <nav className="asset-detail-pager" aria-label={t("资产翻页")}>
             {neighbors.previous ? (
@@ -266,6 +278,7 @@ export function AssetDetail({ repository, assetId, revision, sequence, agents = 
         <Lightbox
           content={{ kind: "image", src: lightboxUrl, alt: lightboxAsset.prompt ?? lightboxAsset.id }}
           onClose={closeLightbox}
+          onReveal={() => { void revealLibraryAsset(lightboxAsset.id).catch(() => undefined); }}
           navigation={buildAssetLightboxNavigation(previewable, lightboxAsset.id, (next) => setLightboxAssetId(next.id))}
         />
       ) : null}

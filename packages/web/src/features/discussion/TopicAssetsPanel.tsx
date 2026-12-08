@@ -10,6 +10,7 @@
 import {
   Archive,
   Check,
+  Copy,
   ExternalLink,
   FileText,
   Film,
@@ -22,10 +23,14 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { buildHash } from "../../app/routes";
 import { Lightbox, type LightboxContent } from "../../components/Lightbox";
+import { MediaContextMenu, type MediaContextMenuItem } from "../../components/MediaContextMenu";
 import { getErrorMessage } from "../../data/error-message";
 import {
   archiveProjectAssetToLibrary,
+  copyTextToClipboard,
   loadTopicAssets,
+  revealLibraryAsset,
+  revealTopicFile,
   type TopicAssetItem,
   type TopicAssetKind,
   type TopicAssetsResult,
@@ -63,6 +68,7 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
   const [archivedIds, setArchivedIds] = useState<Record<string, string>>({});
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const [failedPosterIds, setFailedPosterIds] = useState<Record<string, true>>({});
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: TopicAssetItem } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -173,6 +179,66 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
     }
   }
 
+  async function handleReveal(item: TopicAssetItem): Promise<void> {
+    setArchiveError(null);
+    try {
+      if (item.relativePath) {
+        await revealTopicFile(topicId, item.relativePath);
+      } else if (item.assetId) {
+        await revealLibraryAsset(item.assetId);
+      }
+    } catch (cause: unknown) {
+      setArchiveError(getErrorMessage(cause));
+    }
+  }
+
+  function buildContextMenuItems(item: TopicAssetItem): MediaContextMenuItem[] {
+    const archivedAssetId = item.assetId ?? archivedIds[item.id];
+    const items: MediaContextMenuItem[] = [
+      {
+        id: "preview",
+        label: item.kind === "video" ? t("播放视频") : item.kind === "image" ? t("查看大图") : t("预览文件"),
+        icon: item.kind === "video" ? <Play size={14} /> : item.kind === "image" ? <ImageIcon size={14} /> : <FileText size={14} />,
+        onSelect: () => handleOpenItem(item),
+      },
+    ];
+    if (item.relativePath || item.assetId) {
+      items.push({
+        id: "reveal",
+        label: t("在访达中显示"),
+        icon: <FolderOpen size={14} />,
+        onSelect: () => void handleReveal(item),
+      });
+    }
+    if (item.relativePath) {
+      items.push({
+        id: "copy-path",
+        label: t("复制相对路径"),
+        icon: <Copy size={14} />,
+        onSelect: () => void copyTextToClipboard(item.relativePath!),
+      });
+    }
+    if (archivedAssetId) {
+      items.push({
+        id: "open-library",
+        label: t("在项目资产库中打开"),
+        icon: <ExternalLink size={14} />,
+        onSelect: () => {
+          window.location.hash = buildHash({ view: "assets", assetId: archivedAssetId });
+        },
+      });
+    } else if (item.source === "project" && item.relativePath && result?.projectPath && item.kind !== "document") {
+      items.push({
+        id: "archive",
+        label: t("收入资产库"),
+        icon: <Archive size={14} />,
+        disabled: archivingId !== null,
+        onSelect: () => void handleArchive(item),
+      });
+    }
+    return items;
+  }
+
   const counts = result?.counts ?? { all: 0, video: 0, image: 0, document: 0 };
 
   return (
@@ -267,7 +333,14 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
                 {groupItems.map((item) => {
                   const archivedAssetId = item.assetId ?? archivedIds[item.id];
                   return (
-                    <article key={item.id} className={`topic-asset-card is-${item.kind}`}>
+                    <article
+                      key={item.id}
+                      className={`topic-asset-card is-${item.kind}`}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setContextMenu({ x: event.clientX, y: event.clientY, item });
+                      }}
+                    >
                       <button
                         type="button"
                         className="topic-asset-stage"
@@ -321,6 +394,17 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
                         <div className="topic-asset-sub">
                           <span>{formatBytes(item.byteSize)}</span>
                           <div className="topic-asset-actions">
+                            {(item.relativePath || item.assetId) ? (
+                              <button
+                                type="button"
+                                className="topic-asset-action-btn"
+                                aria-label={t("在访达中显示")}
+                                title={t("在访达中显示")}
+                                onClick={() => void handleReveal(item)}
+                              >
+                                <FolderOpen size={12} />
+                              </button>
+                            ) : null}
                             {archivedAssetId ? (
                               <a
                                 className="topic-asset-action-link"
@@ -359,6 +443,9 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
         <Lightbox
           content={lightboxContent}
           onClose={() => setLightboxIndex(null)}
+          onReveal={activeLightboxItem && (activeLightboxItem.relativePath || activeLightboxItem.assetId)
+            ? () => void handleReveal(activeLightboxItem)
+            : undefined}
           navigation={
             previewableMedia.length > 1
               ? {
@@ -368,6 +455,15 @@ export function TopicAssetsPanel({ topicId, revision, onCountChange }: TopicAsse
                 }
               : undefined
           }
+        />
+      ) : null}
+
+      {contextMenu ? (
+        <MediaContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={buildContextMenuItems(contextMenu.item)}
+          onClose={() => setContextMenu(null)}
         />
       ) : null}
     </div>

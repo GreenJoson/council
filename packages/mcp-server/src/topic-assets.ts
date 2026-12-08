@@ -9,6 +9,8 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { extractAssetReferences } from "./assets/asset-references.js";
@@ -185,6 +187,16 @@ function mapLibraryAsset(asset: Asset): TopicAssetItem {
   };
 }
 
+function hashFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on("error", reject);
+  });
+}
+
 export async function listTopicAssets(
   database: CouncilDatabase,
   topicId: string,
@@ -193,7 +205,7 @@ export async function listTopicAssets(
   const projectPath = detail.topic.projectPath;
   const items: TopicAssetItem[] = [];
 
-  // ---- 1. 本议题关联的资产库资产（topic / messages / decisions / workItems / 正文引用）----
+  // ---- 1. 本议题关联的资产库资产（messages / decisions / workItems / 正文引用）与同项目已入库索引 ----
   const messageIds = new Set(detail.messages.map((m) => m.id));
   const decisionIds = new Set(detail.decisions.map((d) => d.id));
   const workItemIds = new Set(detail.workItems.map((w) => w.id));
@@ -203,9 +215,13 @@ export async function listTopicAssets(
   }
 
   const libraryAssets = new Map<string, Asset>();
+  const projectAssetsBySize = new Map<number, Asset[]>();
   if (projectPath) {
-    const listed = database.listAssets({ projectPath, limit: 200, offset: 0 });
+    const listed = database.listAssets({ projectPath, limit: 500, offset: 0 });
     for (const asset of listed.items) {
+      const bucket = projectAssetsBySize.get(asset.byteSize) ?? [];
+      bucket.push(asset);
+      projectAssetsBySize.set(asset.byteSize, bucket);
       const linkedToTopic = asset.links.some((link) =>
         (link.targetKind === "message" && messageIds.has(link.targetId))
         || (link.targetKind === "decision" && decisionIds.has(link.targetId))
@@ -226,7 +242,8 @@ export async function listTopicAssets(
     }
   }
 
-  // 记录资产库中由项目导入的 sha256 或路径，辅助去重；主顺序先把项目提及的新鲜产物与资产库合流。
+  // 记录已在项目文件中命中的资产库 ID，避免同一文件在下方「资产库」分类里重复展示。
+  const matchedLibraryIds = new Set<string>();
   const projectItems: TopicAssetItem[] = [];
   if (projectPath) {
     let rootReal: string | undefined;
@@ -239,12 +256,35 @@ export async function listTopicAssets(
       const candidates = extractCandidatePaths(detail.messages);
       const seenRelPaths = new Set<string>();
 
-      const addProjectFile = (relPath: string, size: number, mtimeIso: string, mentionedDir?: string): void => {
+      const addProjectFile = async (
+        absPath: string,
+        relPath: string,
+        size: number,
+        mtimeIso: string,
+        mentionedDir?: string,
+      ): Promise<void> => {
         if (projectItems.length >= MAX_PROJECT_ITEMS) return;
         if (seenRelPaths.has(relPath) || isProtectedProjectRelativePath(relPath)) return;
         const classified = classifyByExtension(path.posix.basename(relPath));
         if (!classified) return;
         seenRelPaths.add(relPath);
+
+        // 先按 byteSize 预筛，命中时再算 SHA-256 与项目资产库比对，刷新/重启后持久记住「已入库」状态。
+        let matchedAssetId: string | undefined;
+        const sameSize = projectAssetsBySize.get(size);
+        if (sameSize && sameSize.length > 0) {
+          try {
+            const digest = await hashFileSha256(absPath);
+            const matched = sameSize.find((candidate) => candidate.sha256 === digest);
+            if (matched) {
+              matchedAssetId = matched.id;
+              matchedLibraryIds.add(matched.id);
+            }
+          } catch {
+            // 哈希读取失败仅跳过入库匹配，不影响展示
+          }
+        }
+
         const encodedHref = encodeURIComponent(relPath);
         const encodedTopic = encodeURIComponent(topicId);
         const contentPath = classified.kind === "video"
@@ -267,6 +307,7 @@ export async function listTopicAssets(
           byteSize: size,
           updatedAt: mtimeIso,
           relativePath: relPath,
+          ...(matchedAssetId ? { assetId: matchedAssetId } : {}),
           ...(contentPath ? { contentPath } : {}),
           ...(thumbnailPath ? { thumbnailPath } : {}),
         });
@@ -294,7 +335,7 @@ export async function listTopicAssets(
             try {
               const info = await stat(childAbs);
               if (info.isFile()) {
-                addProjectFile(childRel, info.size, info.mtime.toISOString(), mentionedDirRel);
+                await addProjectFile(childAbs, childRel, info.size, info.mtime.toISOString(), mentionedDirRel);
               }
             } catch {
               // 文件并发被移动时静默跳过
@@ -325,15 +366,16 @@ export async function listTopicAssets(
         if (linkStat.isDirectory()) {
           await walkDir(realTarget, rel, 0);
         } else if (linkStat.isFile()) {
-          addProjectFile(rel, linkStat.size, linkStat.mtime.toISOString());
+          await addProjectFile(realTarget, rel, linkStat.size, linkStat.mtime.toISOString());
         }
       }
     }
   }
 
-  // 项目提及产物排在前（通常为本轮最新产出），资产库资产紧随其后。
+  // 项目提及产物排在前（通常为本轮最新产出），资产库中尚未在项目卡片命中的资产紧随其后。
   items.push(...projectItems);
   for (const asset of libraryAssets.values()) {
+    if (matchedLibraryIds.has(asset.id)) continue;
     items.push(mapLibraryAsset(asset));
   }
 

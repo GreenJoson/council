@@ -168,3 +168,29 @@ export async function openInSystemBrowser(absolute: string): Promise<void> {
     child.once("spawn", () => { child.unref(); resolve(); });
   });
 }
+
+/** 在系统文件管理器中定位并高亮指定本机文件（macOS 为 Finder `open -R`）。调用方必须先完成路径与存在性校验。 */
+export async function revealInFileManager(absolute: string): Promise<void> {
+  let command: string;
+  let args: string[];
+  if (process.platform === "darwin") {
+    command = "/usr/bin/open";
+    args = ["-R", absolute];
+  } else if (process.platform === "win32") {
+    command = "explorer.exe";
+    args = [`/select,${absolute}`];
+  } else if (process.platform === "linux") {
+    command = "xdg-open";
+    args = [path.dirname(absolute)];
+  } else {
+    throw new HttpError(501, "当前系统不支持从 Council 定位文件位置。");
+  }
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    child.once("error", (error) => {
+      logger.warn("file-view", "系统文件管理器定位命令启动失败", error);
+      reject(new HttpError(502, "无法调用系统文件管理器打开该位置。"));
+    });
+    child.once("spawn", () => { child.unref(); resolve(); });
+  });
+}

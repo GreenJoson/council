@@ -12,7 +12,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { ChevronDown, ChevronUp, Film, ImageOff, Maximize2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Film, FolderOpen, ImageOff, Maximize2 } from "lucide-react";
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -21,16 +21,19 @@ import type { Options as Schema } from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { useI18n } from "../i18n/I18nProvider";
 import { Lightbox, type LightboxContent } from "./Lightbox";
+import { MediaContextMenu, type MediaContextMenuItem } from "./MediaContextMenu";
 import { MermaidDiagram } from "./MermaidDiagram";
 import {
   isCouncilAssetReference,
   isDirectImageSrc,
   isVideoPath,
+  parseCouncilAssetId,
   resolveMarkdownImageSrc,
   resolveProjectVideoUrl,
   type ResolvedMarkdownImage,
 } from "../data/markdown-images";
 import { isProjectFileLink } from "../data/project-files";
+import { copyTextToClipboard, revealLibraryAsset, revealTopicFile } from "../data/topic-assets";
 import { useOpenProjectFile } from "../hooks/useProjectFiles";
 import { ProjectFileIcon } from "./files/ProjectFileIcon";
 
@@ -106,7 +109,18 @@ export function MarkdownContent({
 }: MarkdownContentProps) {
   const { t } = useI18n();
   const openFile = useOpenProjectFile();
-  const [lightboxContent, setLightboxContent] = useState<LightboxContent | null>(null);
+  const [lightboxState, setLightboxState] = useState<{
+    content: LightboxContent;
+    onReveal?: () => void;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: MediaContextMenuItem[];
+  } | null>(null);
+  const setLightboxContent = (content: LightboxContent | null, onReveal?: () => void) => {
+    setLightboxState(content ? { content, onReveal } : null);
+  };
   const wrapRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [needsCollapse, setNeedsCollapse] = useState(false);
@@ -183,8 +197,33 @@ export function MarkdownContent({
             if (!topicId) return;
             void resolveProjectVideoUrl(topicId, href, fileBasePath).then((url) => {
               if (url) {
-                setLightboxContent({ kind: "video", src: url, alt: textOf(children) || href });
+                setLightboxContent(
+                  { kind: "video", src: url, alt: textOf(children) || href },
+                  () => { void revealTopicFile(topicId, href, fileBasePath).catch(() => undefined); },
+                );
               }
+            });
+          }}
+          onContextMenu={(event) => {
+            if (!topicId) return;
+            event.preventDefault();
+            setContextMenu({
+              x: event.clientX,
+              y: event.clientY,
+              items: [
+                {
+                  id: "reveal",
+                  label: t("在访达中显示"),
+                  icon: <FolderOpen size={14} />,
+                  onSelect: () => { void revealTopicFile(topicId, href, fileBasePath).catch(() => undefined); },
+                },
+                {
+                  id: "copy-path",
+                  label: t("复制相对路径"),
+                  icon: <Copy size={14} />,
+                  onSelect: () => { void copyTextToClipboard(href); },
+                },
+              ],
             });
           }}
         >
@@ -218,17 +257,57 @@ export function MarkdownContent({
         <table {...props}>{children}</table>
       </div>
     ),
-    img: ({ src, alt, title }) => localFilePreview ? <span>{alt || t("图片")}</span> : (
-      <MarkdownImage
-        src={typeof src === "string" ? src : ""}
-        alt={alt ?? ""}
-        title={title}
-        topicId={topicId}
-        basePath={fileBasePath}
-        onOpen={(openedSrc, openedAlt, kind) =>
-          setLightboxContent({ kind, src: openedSrc, alt: openedAlt })}
-      />
-    ),
+    img: ({ src, alt, title }) => {
+      if (localFilePreview) return <span>{alt || t("图片")}</span>;
+      const rawSrc = typeof src === "string" ? src : "";
+      const assetId = parseCouncilAssetId(rawSrc);
+      const isProjectMedia = !assetId && !isDirectImageSrc(rawSrc) && isProjectFileLink(rawSrc) && Boolean(topicId);
+      const revealAction = assetId
+        ? () => { void revealLibraryAsset(assetId).catch(() => undefined); }
+        : isProjectMedia && topicId
+          ? () => { void revealTopicFile(topicId, rawSrc, fileBasePath).catch(() => undefined); }
+          : undefined;
+      return (
+        <MarkdownImage
+          src={rawSrc}
+          alt={alt ?? ""}
+          title={title}
+          topicId={topicId}
+          basePath={fileBasePath}
+          onReveal={revealAction}
+          onContextMenu={(event, openedSrc, openedAlt, kind) => {
+            const items: MediaContextMenuItem[] = [
+              {
+                id: "open",
+                label: kind === "video" ? t("放大播放") : t("查看大图"),
+                icon: <Maximize2 size={14} />,
+                onSelect: () => setLightboxContent({ kind, src: openedSrc, alt: openedAlt }, revealAction),
+              },
+            ];
+            if (revealAction) {
+              items.push({
+                id: "reveal",
+                label: t("在访达中显示"),
+                icon: <FolderOpen size={14} />,
+                onSelect: revealAction,
+              });
+            }
+            if (isProjectMedia) {
+              items.push({
+                id: "copy-path",
+                label: t("复制相对路径"),
+                icon: <Copy size={14} />,
+                onSelect: () => { void copyTextToClipboard(rawSrc); },
+              });
+            }
+            event.preventDefault();
+            setContextMenu({ x: event.clientX, y: event.clientY, items });
+          }}
+          onOpen={(openedSrc, openedAlt, kind) =>
+            setLightboxContent({ kind, src: openedSrc, alt: openedAlt }, revealAction)}
+        />
+      );
+    },
     // ```mermaid 围栏走独立渲染路径：source 从 fenced code 的纯文本里拍平取得，
     // 从未经过 rehype-raw 的 HTML 注入通道，MermaidDiagram 内部再由 mermaid 自身
     // securityLevel="strict" 清洗一遍渲染结果，双重把关后才注入 DOM。
@@ -288,8 +367,20 @@ export function MarkdownContent({
       </div>
       {showTopicCollapseBeforeContent ? null : collapseToggle}
 
-      {lightboxContent ? (
-        <Lightbox content={lightboxContent} onClose={() => setLightboxContent(null)} />
+      {lightboxState ? (
+        <Lightbox
+          content={lightboxState.content}
+          onClose={() => setLightboxContent(null)}
+          onReveal={lightboxState.onReveal}
+        />
+      ) : null}
+      {contextMenu ? (
+        <MediaContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
       ) : null}
     </div>
   );
@@ -301,6 +392,8 @@ interface MarkdownImageProps {
   title?: string;
   topicId?: string;
   basePath?: string;
+  onReveal?: () => void;
+  onContextMenu?: (event: React.MouseEvent, src: string, alt: string, kind: "image" | "video") => void;
   onOpen: (src: string, alt: string, kind: "image" | "video") => void;
 }
 
@@ -323,7 +416,7 @@ function textOf(value: ReactNode): string {
  * 解析不到显示「需连接项目」占位；缩略图加载失败先退回原图（缩略图命令不可用时 404），
  * 原图也失败才退化为失败占位，不留一个破图标。
  */
-function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownImageProps) {
+function MarkdownImage({ src, alt, title, topicId, basePath, onReveal, onContextMenu, onOpen }: MarkdownImageProps) {
   const { t } = useI18n();
   const [resolved, setResolved] = useState<ImageResolution>(() => directImage(src));
   const [hasError, setHasError] = useState(false);
@@ -372,6 +465,8 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
         poster={resolved.thumbnail && resolved.thumbnail !== resolved.full ? resolved.thumbnail : undefined}
         alt={alt}
         title={title}
+        onReveal={onReveal}
+        onContextMenu={(event) => onContextMenu?.(event, resolved.full, alt || t("视频"), "video")}
         onExpand={() => onOpen(resolved.full, alt || t("视频"), "video")}
       />
     );
@@ -389,6 +484,7 @@ function MarkdownImage({ src, alt, title, topicId, basePath, onOpen }: MarkdownI
         if (!useFull && resolved.full !== resolved.thumbnail) setUseFull(true);
         else setHasError(true);
       }}
+      onContextMenu={(event) => onContextMenu?.(event, resolved.full, alt, "image")}
       onClick={() => onOpen(resolved.full, alt, "image")}
     />
   );
@@ -403,12 +499,16 @@ function MarkdownVideoCard({
   poster,
   alt,
   title,
+  onReveal,
+  onContextMenu,
   onExpand,
 }: {
   src: string;
   poster?: string;
   alt: string;
   title?: string;
+  onReveal?: () => void;
+  onContextMenu?: (event: React.MouseEvent) => void;
   onExpand: () => void;
 }) {
   const { t } = useI18n();
@@ -423,7 +523,7 @@ function MarkdownVideoCard({
   const showPosterImage = Boolean(poster) && !posterFailed;
 
   return (
-    <span className="markdown-video-card">
+    <span className="markdown-video-card" onContextMenu={onContextMenu}>
       {isPlaying ? (
         <video
           className="markdown-video"
@@ -469,15 +569,28 @@ function MarkdownVideoCard({
       )}
       <span className="markdown-video-bar">
         <span className="markdown-video-caption">{alt || t("视频")}</span>
-        <button
-          type="button"
-          className="markdown-video-expand"
-          aria-label={t("全屏播放视频")}
-          onClick={onExpand}
-        >
-          <Maximize2 size={13} />
-          {t("放大播放")}
-        </button>
+        <span className="markdown-video-bar-actions">
+          {onReveal ? (
+            <button
+              type="button"
+              className="markdown-video-expand"
+              aria-label={t("在访达中显示")}
+              title={t("在访达中显示")}
+              onClick={onReveal}
+            >
+              <FolderOpen size={13} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="markdown-video-expand"
+            aria-label={t("全屏播放视频")}
+            onClick={onExpand}
+          >
+            <Maximize2 size={13} />
+            {t("放大播放")}
+          </button>
+        </span>
       </span>
     </span>
   );

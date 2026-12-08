@@ -8,6 +8,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import express, { type Express, type Response } from "express";
 import { AssetRejectedError, assetRejectHttpStatus } from "../../assets/asset-errors.js";
@@ -17,6 +18,7 @@ import { AssetService } from "../../assets/asset-service.js";
 import { AssetStorage } from "../../assets/asset-storage.js";
 import { VideoPosterService } from "../../video-poster.js";
 import { loadAssetConfig } from "../../config.js";
+import { revealInFileManager } from "../../project-file-view.js";
 import { HttpError, sendInlineBytes, sendSuccess } from "../responses.js";
 import {
   addAssetLinkBodySchema,
@@ -158,6 +160,18 @@ export function registerAssetRoutes(app: Express, context: HttpRouteContext): vo
       }
     }
     throw new HttpError(404, "该资产没有可用的缩略图。");
+  });
+
+  app.post("/api/v1/assets/:assetId/actions/reveal", async (request, response) => {
+    const { assetId } = parse(assetParamsSchema, request.params);
+    const record = database.getAssetRecord(assetId);
+    const absolutePath = assetStorage.absolutePath(record.storageRelPath);
+    const info = await stat(absolutePath).catch(() => undefined);
+    if (!info?.isFile()) {
+      throw new HttpError(404, "资产文件已不在资产库中。");
+    }
+    await revealInFileManager(absolutePath);
+    sendSuccess(response, { assetId }, "已在文件管理器中定位该资产文件。");
   });
 
   app.post("/api/v1/assets/:assetId/links", (request, response) => {

@@ -141,3 +141,59 @@ export async function archiveProjectAssetToLibrary(
   );
   return imported;
 }
+
+export async function revealTopicFile(
+  topicId: string,
+  href: string,
+  basePath?: string,
+): Promise<void> {
+  const baseUrl = await resolveApiBaseUrl();
+  if (!baseUrl) {
+    throw new Error("本地 Agent 服务暂不可用，无法打开文件位置。");
+  }
+  await requestApiData(
+    globalThis.fetch.bind(globalThis),
+    createApiUrl(baseUrl, `/api/v1/topics/${encodeURIComponent(topicId)}/files/reveal`),
+    (data) => data,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ href, ...(basePath ? { basePath } : {}) }),
+    },
+  );
+}
+
+export async function revealLibraryAsset(assetId: string): Promise<void> {
+  const baseUrl = await resolveApiBaseUrl();
+  if (!baseUrl) {
+    throw new Error("本地 Agent 服务暂不可用，无法打开文件位置。");
+  }
+  await requestApiData(
+    globalThis.fetch.bind(globalThis),
+    createApiUrl(baseUrl, `/api/v1/assets/${encodeURIComponent(assetId)}/actions/reveal`),
+    (data) => data,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const input = document.createElement("textarea");
+  input.value = text;
+  input.style.position = "fixed";
+  input.style.opacity = "0";
+  document.body.appendChild(input);
+  input.select();
+  try {
+    document.execCommand("copy");
+  } finally {
+    document.body.removeChild(input);
+  }
+}

@@ -15,7 +15,7 @@ import { loadAssetConfig, resolveGitCommand, resolveDelegationRoot } from "../..
 import type { Express } from "express";
 import { linkReferencedAssets } from "../../assets/asset-references.js";
 import { logger } from "../../logger.js";
-import { openInSystemBrowser } from "../../project-file-view.js";
+import { openInSystemBrowser, revealInFileManager } from "../../project-file-view.js";
 import { normalizeProjectPath } from "../../project-path.js";
 import { listTopicAssets } from "../../topic-assets.js";
 import { VideoPosterService } from "../../video-poster.js";
@@ -174,6 +174,18 @@ export function registerTopicRoutes(app: Express, context: HttpRouteContext): vo
       throw new HttpError(404, "无法生成该视频的封面帧。");
     }
     sendInlineBytes(response, poster);
+  });
+
+  app.post("/api/v1/topics/:topicId/files/reveal", async (request, response) => {
+    const { topicId } = parse(topicParamsSchema, request.params);
+    const input = parse(projectFileReferenceSchema, request.body);
+    const target = await projectFiles.resolveExistingFile(
+      database.getTopic(topicId).projectPath,
+      input.href,
+      input.basePath,
+    );
+    await revealInFileManager(target.absolutePath);
+    sendSuccess(response, { relativePath: target.relativePath }, "已在文件管理器中定位该文件。");
   });
 
   app.get("/api/v1/topics/:topicId/assets", async (request, response) => {

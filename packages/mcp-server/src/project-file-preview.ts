@@ -261,6 +261,20 @@ export class ProjectFilePreviewService {
     };
   }
 
+  /** 供「在访达中显示」使用：沿用同一项目根/敏感路径/符号链接安全边界，仅放行存在的普通文件。 */
+  async resolveExistingFile(
+    projectPath: string | undefined,
+    href: string,
+    basePath?: string,
+  ): Promise<{ absolutePath: string; relativePath: string }> {
+    const { absolute, relativePath } = await this.#resolve(projectPath, href, basePath);
+    const info = await stat(absolute).catch(() => undefined);
+    if (!info?.isFile()) {
+      throw new HttpError(404, "项目文件不存在或不是普通文件。");
+    }
+    return { absolutePath: absolute, relativePath };
+  }
+
   /** 消息里的引用（可能是 file: URL 或百分号编码）先还原成本地路径，再按项目根解析。 */
   async #resolve(projectPath: string | undefined, href: string, basePath?: string): Promise<{ absolute: string; relativePath: string }> {
     return this.#resolveLocal(projectPath, localPath(href), basePath === undefined ? undefined : localPath(basePath));

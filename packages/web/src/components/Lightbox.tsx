@@ -10,7 +10,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { ChevronLeft, ChevronRight, ImageOff, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderOpen, ImageOff, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../i18n/I18nProvider";
@@ -44,9 +44,11 @@ export interface LightboxProps {
   onClose: () => void;
   /** 序列浏览：total > 1 时左右两侧显示上一张/下一张，←/→ 键翻页；单张不传。 */
   navigation?: LightboxNavigation;
+  /** 可选：在系统文件管理器（访达）中定位当前图片/视频文件。 */
+  onReveal?: () => void;
 }
 
-export function Lightbox({ content, onClose, navigation }: LightboxProps) {
+export function Lightbox({ content, onClose, navigation, onReveal }: LightboxProps) {
   const { t } = useI18n();
   // 记下加载失败的地址而不是布尔值：翻到下一张时自然复位，不需要额外 effect
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -145,6 +147,16 @@ export function Lightbox({ content, onClose, navigation }: LightboxProps) {
             </span>
           ) : null}
           <div className="markdown-lightbox-controls" aria-label={t("大图缩放")}>
+            {onReveal ? (
+              <button
+                type="button"
+                aria-label={t("在访达中显示")}
+                title={t("在访达中显示")}
+                onClick={onReveal}
+              >
+                <FolderOpen size={16} />
+              </button>
+            ) : null}
             {!isVideo ? (
               <>
                 <button

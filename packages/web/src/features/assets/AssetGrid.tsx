@@ -7,10 +7,12 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { ChevronLeft, ChevronRight, Eraser, FolderInput, RefreshCw, Sparkles, Star } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eraser, ExternalLink, FolderInput, FolderOpen, RefreshCw, Sparkles, Star } from "lucide-react";
 import { useState } from "react";
 import { buildHash } from "../../app/routes";
+import { MediaContextMenu } from "../../components/MediaContextMenu";
 import type { AssetRepository } from "../../data/assets/asset-repository";
+import { revealLibraryAsset } from "../../data/topic-assets";
 import { useI18n } from "../../i18n/I18nProvider";
 import { ASSET_KINDS, type AssetKind } from "../../types/assets";
 import { ASSET_KIND_LABELS, formatByteSize } from "./asset-labels";
@@ -32,6 +34,7 @@ export function AssetGrid({ repository, revision, onImport, agents = [] }: Asset
   const [unlinked, setUnlinked] = useState(false);
   const [offset, setOffset] = useState(0);
   const [mediaStudioOpen, setMediaStudioOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; assetId: string } | null>(null);
   const { page, isLoading, error, reload } = useAssetPage(repository, { kind, unlinked }, offset, revision);
   const cleanup = useUnlinkedCleanup(repository, reload);
   const items = page?.items ?? [];
@@ -116,7 +119,15 @@ export function AssetGrid({ repository, revision, onImport, agents = [] }: Asset
             const isFinal = asset.links.some((link) => link.role === "final");
             return (
               <li key={asset.id}>
-                <a className="asset-card" href={buildHash({ view: "assets", assetId: asset.id })} data-asset-id={asset.id}>
+                <a
+                  className="asset-card"
+                  href={buildHash({ view: "assets", assetId: asset.id })}
+                  data-asset-id={asset.id}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setContextMenu({ x: event.clientX, y: event.clientY, assetId: asset.id });
+                  }}
+                >
                   <AssetThumbnail repository={repository} asset={asset} />
                   <span className="asset-card-meta">
                     <strong>{t(ASSET_KIND_LABELS[asset.kind])}</strong>
@@ -151,6 +162,29 @@ export function AssetGrid({ repository, revision, onImport, agents = [] }: Asset
         onClose={() => setMediaStudioOpen(false)}
         onCompleted={reload}
       />
+      {contextMenu ? (
+        <MediaContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={[
+            {
+              id: "reveal",
+              label: t("在访达中显示"),
+              icon: <FolderOpen size={14} />,
+              onSelect: () => { void revealLibraryAsset(contextMenu.assetId).catch(() => undefined); },
+            },
+            {
+              id: "open",
+              label: t("查看详情"),
+              icon: <ExternalLink size={14} />,
+              onSelect: () => {
+                window.location.hash = buildHash({ view: "assets", assetId: contextMenu.assetId });
+              },
+            },
+          ]}
+          onClose={() => setContextMenu(null)}
+        />
+      ) : null}
     </main>
   );
 }
