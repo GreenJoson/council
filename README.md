@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.16.7**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.17.0**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.17.0 — 2026-12-09
+
+Added a **Multi-Platform Content Publishing Workbench** and **Xiaohongshu Cover & Card Studio** inside the Topic Workflow tab. Each of the 5 supported creator platforms (WeChat Channels, Xiaohongshu, Douyin, Bilibili, Kuaishou) keeps an isolated persistent Chrome profile so login sessions persist across runs; select topic videos or image sets, generate platform-tailored titles, short titles, descriptions, and `#tags` with AI, and automatically upload media and fill creator forms via local Chrome CDP (pausing before final publish by default, with optional Save Draft and sequential batch execution). The built-in Xiaohongshu Card Studio offers 4 one-click scene presets (Cute & Lifestyle, Game Showcase, App Release, AI Tools & Tips), 12 visual themes, 6 cover layouts (Cute Scrapbook, Game Poster, App Launch Card, Big Number Hero, Photo Collage, Editorial Masthead), live mobile carousel preview, and high-res PNG batch export straight into `upload/小红书组图-*` inside the project folder (immediately discoverable in Topic Assets and prefilled into the publisher).
 
 ### 0.16.7 — 2026-12-09
 

@@ -254,6 +254,20 @@ export async function listTopicAssets(
     }
     if (rootReal) {
       const candidates = extractCandidatePaths(detail.messages);
+      // 自动纳入小红书封面/组图工坊导出的 upload/小红书组图-* 目录，使导出成品立即可在「议题资产」中预览与定位
+      try {
+        const uploadEntries = await readdir(path.join(rootReal, "upload"), { withFileTypes: true });
+        for (const entry of uploadEntries) {
+          if (entry.isDirectory() && entry.name.startsWith("小红书组图-")) {
+            const rel = `upload/${entry.name}`;
+            if (!candidates.includes(rel)) {
+              candidates.unshift(rel);
+            }
+          }
+        }
+      } catch {
+        // upload 目录不存在时忽略
+      }
       const seenRelPaths = new Set<string>();
 
       const addProjectFile = async (
