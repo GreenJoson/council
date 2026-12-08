@@ -45,10 +45,30 @@
   text-decoration: none;
 }
 .wf-content button.primary-button,
+.wf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--color-surface-muted, rgba(15, 23, 42, 0.06));
+  width: fit-content;
+}
+.wf-switch button {
+  border: none;
+  border-radius: 7px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--color-text-secondary, #475569);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
 .wf-switch button[aria-pressed="true"] {
-  color: var(--color-text-on-primary);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  color: var(--color-text-primary, #0f172a);
+  background: var(--color-surface, #ffffff);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
 }
 .wf-content button:disabled {
   opacity: 0.55;

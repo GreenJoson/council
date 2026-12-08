@@ -53,7 +53,6 @@ export function ProductWorkflowView({
   const [selected, setSelected] = useState(focusId ?? "");
   const [link, setLink] = useState("");
   const [pool, setPool] = useState(false);
-  const [topicSubTab, setTopicSubTab] = useState<"publish" | "product" | undefined>(undefined);
   function href(r: WorkflowRound) {
     if (!r.topicIds.length) return buildHash({ view: "workflows", workflowId: r.id });
     // 立项与列表刷新异步到达；目标议题可选后再开放跳转，避免旧选题覆盖链接。
@@ -66,8 +65,17 @@ export function ProductWorkflowView({
     board?.rounds.filter((r) => topicId && !r.topicIds.includes(topicId) && r.stage !== "closed") ?? [];
   const candidates = board?.candidates.filter((c) => !board.rounds.some((r) => r.candidateId === c.id)) ?? [];
   const topicTitle = topicId ? (workspace.topics.find((item) => item.id === topicId)?.title ?? "") : "";
-  const activeTopicTab: "publish" | "product" =
-    topicSubTab ?? (decisionId || focusId || linked.length > 0 ? "product" : "publish");
+
+  // 常规议题内的「工作流」页签直接呈现多平台内容分发与小红书封面/组图工作台；
+  // 仅当由全局产品版本或决策显式跳转（带 workflowId / decisionId）时才展示产品版本流。
+  if (topicId && !decisionId && !focusId) {
+    return (
+      <section className="wf-topic wf-topic-publish">
+        <PublishingWorkflowPanel topicId={topicId} topicTitle={topicTitle} />
+      </section>
+    );
+  }
+
   const Container = topicId ? "section" : "main";
   return (
     <Container
@@ -90,37 +98,13 @@ export function ProductWorkflowView({
           )}
         </div>
       </header>
-      {topicId && (
-        <div className="wf-switch">
-          <button
-            type="button"
-            aria-pressed={activeTopicTab === "publish"}
-            onClick={() => setTopicSubTab("publish")}
-          >
-            {t("内容分发与图文")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeTopicTab === "product"}
-            onClick={() => setTopicSubTab("product")}
-          >
-            {t("产品版本与流水线")}
-            {linked.length > 0 ? ` · ${linked.length}` : ""}
-          </button>
-        </div>
-      )}
-      {topicId && activeTopicTab === "publish" && (
-        <PublishingWorkflowPanel topicId={topicId} topicTitle={topicTitle} />
-      )}
-      {(!topicId || activeTopicTab === "product") && error && (
+      {error && (
         <p className="task-notice is-danger" role="alert">
           {t(error)}
         </p>
       )}
-      {(!topicId || activeTopicTab === "product") && !board && !error && (
-        <p role="status">{t("加载中…")}</p>
-      )}
-      {(!topicId || activeTopicTab === "product") && board && (
+      {!board && !error && <p role="status">{t("加载中…")}</p>}
+      {board && (
         <fieldset className="wf-content" disabled={busy}>
           {!topicId && (
             <div className="wf-switch">

@@ -1,5 +1,9 @@
 /* 多平台内容分发工作台 + 小红书封面与组图工坊样式 */
 
+.wf-topic-publish {
+  padding-top: 4px;
+}
+
 .pub-workbench {
   display: flex;
   flex-direction: column;
@@ -200,8 +204,14 @@
 
 .pub-platform-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1180px) {
+  .pub-platform-grid {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  }
 }
 
 .pub-platform-card {
