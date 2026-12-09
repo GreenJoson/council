@@ -70,6 +70,8 @@ export interface InspectorPanelProps {
   /** 约束/证据/备选三个背景区块的展开集合，默认全部收起；状态由 hooks/useInspectorSections 持有 */
   expandedSections: ReadonlySet<InspectorSectionId>;
   onToggleSection: (id: InspectorSectionId) => void;
+  /** 嵌入到全局统一右侧边栏内时隐藏重复的顶栏与外框。 */
+  embedded?: boolean;
 }
 
 export function InspectorPanel({
@@ -84,6 +86,7 @@ export function InspectorPanel({
   onUpdateMember,
   expandedSections,
   onToggleSection,
+  embedded = false,
 }: InspectorPanelProps) {
   const { t } = useI18n();
   const owner = participantFromActorSnapshot(
@@ -94,13 +97,15 @@ export function InspectorPanel({
   const leadDecision = selectDecisionPackageLead(topic.decisions);
 
   return (
-    <aside className={`inspector-panel ${isOpen ? "panel-open" : ""}`} aria-label={t("议题摘要")}>
-      <div className="inspector-heading">
-        <h2>{t("上下文")}</h2>
-        <button className="icon-button inspector-close" type="button" aria-label={t("关闭议题摘要")} onClick={onClose}>
-          <X size={18} />
-        </button>
-      </div>
+    <aside className={`inspector-panel ${embedded ? "inspector-panel-embedded" : ""} ${isOpen ? "panel-open" : ""}`} aria-label={t("议题摘要")}>
+      {!embedded && (
+        <div className="inspector-heading">
+          <h2>{t("上下文")}</h2>
+          <button className="icon-button inspector-close" type="button" aria-label={t("关闭议题摘要")} onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+      )}
 
       <DiscussionMembers key={topic.id} snapshot={orchestration?.activeTopicId === topic.id ? orchestration : null} update={onUpdateMember} />
 

@@ -11,6 +11,7 @@
 import {
   FileCheck2,
   GitBranch,
+  Globe,
   Images,
   Inbox,
   Menu,
@@ -56,6 +57,8 @@ export interface NavRailProps {
   onOpenTopics: () => void;
   onOpenPreferences: () => void;
   onOpenSettings: () => void;
+  isRightDockOpen?: boolean;
+  onToggleRightDock?: () => void;
 }
 
 export function NavRail({
@@ -67,6 +70,8 @@ export function NavRail({
   onOpenTopics,
   onOpenPreferences,
   onOpenSettings,
+  isRightDockOpen,
+  onToggleRightDock,
 }: NavRailProps) {
   const { t } = useI18n();
   // 徽标只在计数已知且大于 0 时出现；0 和未知在图标栏上都该是安静的
@@ -117,6 +122,18 @@ export function NavRail({
       </div>
       <div className="nav-rail-spacer" aria-hidden="true" />
       <div className="nav-rail-items nav-rail-footer">
+        {onToggleRightDock ? (
+          <button
+            className={`nav-rail-item ${isRightDockOpen ? "active" : ""}`}
+            type="button"
+            aria-pressed={Boolean(isRightDockOpen)}
+            aria-label={t(isRightDockOpen ? "收缩隐藏右侧边栏（⌘B）" : "展开右侧边栏（内置浏览器与快捷设置 · ⌘B）")}
+            title={t(isRightDockOpen ? "收缩隐藏右侧边栏（⌘B）" : "展开右侧边栏（内置浏览器与快捷设置 · ⌘B）")}
+            onClick={onToggleRightDock}
+          >
+            <Globe size={19} aria-hidden="true" />
+          </button>
+        ) : null}
         <button
           className="nav-rail-item"
           type="button"

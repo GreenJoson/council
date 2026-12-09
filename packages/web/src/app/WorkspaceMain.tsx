@@ -191,8 +191,8 @@ export function WorkspaceMain({
         dispatchedPipelinesByMessage={dispatchedPipelinesByMessage}
         onOpenPipeline={onOpenPipeline}
       />
-      {/* 桌面端收起后不渲染；窄屏抽屉打开时仍要渲染，否则按钮点了没反应 */}
-      {!isContextCollapsed || isInspectorOpen ? (
+      {/* 桌面端上下文统一收拢进全局右侧边栏（RightSideDock），此处仅保留窄屏抽屉兜底 */}
+      {isInspectorOpen ? (
       <InspectorPanel
         topic={selectedTopic}
         participants={participants}

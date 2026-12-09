@@ -117,7 +117,7 @@ textarea:focus-visible {
   transform: translateY(0);
 }
 
-/* V2 壳：图标栏 | 会话列表 | 主区 三列悬浮在画布上，状态条横贯底部；对话框、scrim 和 toast 都是 fixed，不参与栅格排布。 */
+/* V2 壳：图标栏(1) | 会话列表(2) | 主区(3) | 可选右侧边栏(4)，状态条横贯第 2 行；严格显式锁列，防止任何侧栏错位抢占列 1。 */
 .app-shell {
   display: grid;
   grid-template-columns: var(--rail-width) var(--list-width) minmax(0, 1fr);
@@ -127,6 +127,36 @@ textarea:focus-visible {
   height: 100vh;
   padding: var(--shell-gutter) var(--shell-gutter) 0;
   overflow: hidden;
+}
+
+.app-shell.has-right-dock {
+  grid-template-columns: var(--rail-width) var(--list-width) minmax(360px, 1fr) auto;
+}
+
+.app-shell > .nav-rail {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.app-shell > .topic-sidebar {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.app-shell > .workspace-grid {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+}
+
+.app-shell > .right-dock-panel {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.app-shell > .status-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 /* 磨砂玻璃面板：三列共用；内部各自负责滚动，面板本身不裁切（项目菜单要能浮出列表栏） */

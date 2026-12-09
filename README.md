@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.18.1**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.18.2**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.18.2 — 2026-12-09
+
+Redesigned and unified the right-side collapsible dock: fixed a CSS Grid column-placement bug where the right dock jumped into column 1 and overlapped the navigation rail and project menu (all 4 shell columns are now explicitly locked left-to-right); merged the topic inspector into the single unified right sidebar (`Browser | Topic | Settings`) controlled by the header toggle, nav rail globe icon, `⌘B`, and publisher Sign-In buttons; migrated right-dock and publishing workbench styling to Council's semantic light/dark glass tokens with CSS Container Queries so the middle workbench reflows cleanly when the embedded browser opens.
 
 ### 0.18.1 — 2026-12-09
 

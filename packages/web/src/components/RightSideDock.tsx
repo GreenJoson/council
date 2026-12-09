@@ -1,19 +1,19 @@
 /**
- * @input  依赖：embedded-browser IPC、openPlatformLoginWindow、usePublishCopyAgent、主题/语言设置与可用 Agent 列表
- * @output 导出：RightSideDock（可收缩隐藏、可拖拽改宽的右侧边栏：内嵌真实浏览器 + 基本快捷设置）
- * @pos    对齐 Orca / Codex / Claude 桌面交互的全局右侧抽屉：点击扫码登录直接在此处打开创作者页面，
- *         底部与右侧均可随时收起隐藏；内嵌原生 WKWebView 按平台隔离持久化 Cookie
+ * @input  依赖：embedded-browser IPC、openPlatformLoginWindow、usePublishCopyAgent、主题/语言设置、可选议题上下文视图与可用 Agent 列表
+ * @output 导出：RightSideDock（全局唯一可收缩隐藏、可拖拽改宽的右侧边栏：原生内嵌浏览器 + 议题上下文 + 快捷设置）
+ * @pos    严格锁定在主壳第 4 列（grid-column: 4; grid-row: 1），绝不挤压左侧导航或会话列表；
+ *         顶部采用统一分段控件在「浏览器 / 议题 / 设置」间切换，右侧原生 Child WKWebView 严格贴合下方视口
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ExternalLink,
+  FileText,
   Globe,
   PanelRightClose,
-  PanelRightOpen,
   RotateCw,
   Settings2,
   SlidersHorizontal,
@@ -86,11 +86,11 @@ const WIDTH_STORAGE_KEY = "council.rightDock.width";
 function readInitialWidth(): number {
   try {
     const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
-    if (Number.isFinite(raw) && raw >= 380 && raw <= 1000) return raw;
+    if (Number.isFinite(raw) && raw >= 420 && raw <= 1040) return raw;
   } catch {
     // 忽略读取异常
   }
-  return 540;
+  return 560;
 }
 
 export interface RightSideDockProps {
@@ -102,10 +102,10 @@ export interface RightSideDockProps {
   suspended: boolean;
   agents: readonly OrchestrationAdapter[];
   themePreference: ThemePreference;
+  contextContent?: ReactNode;
   onThemeChange: (next: ThemePreference) => void;
   onSelectTab: (tab: RightDockTab) => void;
   onSelectPlatform: (platformId: string, url: string, navigate?: boolean) => void;
-  onToggleOpen: () => void;
   onClose: () => void;
   onOpenModelRouter: () => void;
   onOpenPreferences: () => void;
@@ -120,10 +120,10 @@ export function RightSideDock({
   suspended,
   agents,
   themePreference,
+  contextContent,
   onThemeChange,
   onSelectTab,
   onSelectPlatform,
-  onToggleOpen,
   onClose,
   onOpenModelRouter,
   onOpenPreferences,
@@ -134,74 +134,81 @@ export function RightSideDock({
   const [browserError, setBrowserError] = useState<string>();
   const [copyAgentId, setCopyAgentId] = usePublishCopyAgent();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const widthRef = useRef(width);
   const draggingRef = useRef(false);
   const nativeAvailable = useMemo(() => isEmbeddedBrowserAvailable(), []);
 
   useEffect(() => {
+    widthRef.current = width;
+  }, [width]);
+
+  useEffect(() => {
     setAddressInput(url);
   }, [url]);
+
+  const effectiveTab: RightDockTab =
+    activeTab === "context" && !contextContent ? "browser" : activeTab;
 
   const availableAgents = useMemo(
     () => agents.filter((a) => a.available),
     [agents],
   );
 
-  // 同步原生 Child WKWebView 的显示、隐藏与视口位置
+  // 同步原生 Child WKWebView 的显示、隐藏与视口精确位置（严格限定在右侧第 4 列视口内）
   useEffect(() => {
     if (!nativeAvailable) return;
-    if (!isOpen || activeTab !== "browser" || suspended) {
+    if (!isOpen || effectiveTab !== "browser" || suspended) {
       void hideAllEmbeddedBrowsers();
       return;
     }
 
-    const syncOpen = (shouldNavigate: boolean) => {
+    const measureBounds = () => {
       const el = viewportRef.current;
-      if (!el) return;
+      if (!el) return undefined;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 80) return;
-      setBrowserError(undefined);
-      void openEmbeddedBrowser(
-        platformId,
-        url,
-        {
-          x: Math.round(rect.left),
-          y: Math.round(rect.top),
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        },
-        shouldNavigate,
-      ).catch((err) => {
-        setBrowserError(err instanceof Error ? err.message : String(err));
-      });
-    };
-
-    const rafId = window.requestAnimationFrame(() => syncOpen(true));
-
-    const onResize = () => {
-      const el = viewportRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 80) return;
-      void setEmbeddedBrowserBounds(platformId, {
+      if (rect.width < 160 || rect.height < 160) return undefined;
+      return {
         x: Math.round(rect.left),
         y: Math.round(rect.top),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
+      };
+    };
+
+    const syncOpen = (shouldNavigate: boolean) => {
+      const bounds = measureBounds();
+      if (!bounds) return;
+      setBrowserError(undefined);
+      void openEmbeddedBrowser(platformId, url, bounds, shouldNavigate).catch((err) => {
+        setBrowserError(err instanceof Error ? err.message : String(err));
       });
+    };
+
+    // 双帧等待确保 CSS Grid 四列稳定后再放置原生子 WebView
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => syncOpen(true));
+    });
+
+    const onResize = () => {
+      const bounds = measureBounds();
+      if (!bounds) return;
+      void setEmbeddedBrowserBounds(platformId, bounds);
     };
 
     const observer = new ResizeObserver(onResize);
     if (viewportRef.current) observer.observe(viewportRef.current);
+    observer.observe(document.documentElement);
     window.addEventListener("resize", onResize);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
       observer.disconnect();
       window.removeEventListener("resize", onResize);
     };
-  }, [nativeAvailable, isOpen, activeTab, suspended, platformId, url, navNonce, width]);
+  }, [nativeAvailable, isOpen, effectiveTab, suspended, platformId, url, navNonce, width]);
 
-  // 组件卸载时隐藏所有原生子 WebView
   useEffect(() => {
     return () => {
       if (nativeAvailable) {
@@ -213,18 +220,20 @@ export function RightSideDock({
   function startResize(event: React.MouseEvent) {
     event.preventDefault();
     draggingRef.current = true;
+    document.body.style.userSelect = "none";
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
-      const maxW = Math.min(1040, Math.round(window.innerWidth * 0.72));
-      const next = Math.max(380, Math.min(maxW, window.innerWidth - e.clientX - 10));
+      const maxW = Math.min(1040, Math.round(window.innerWidth * 0.62));
+      const next = Math.max(400, Math.min(maxW, window.innerWidth - e.clientX - 12));
       setWidth(next);
     };
     const onUp = () => {
       draggingRef.current = false;
+      document.body.style.userSelect = "";
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       try {
-        window.localStorage.setItem(WIDTH_STORAGE_KEY, String(width));
+        window.localStorage.setItem(WIDTH_STORAGE_KEY, String(widthRef.current));
       } catch {
         // 忽略
       }
@@ -249,18 +258,7 @@ export function RightSideDock({
   }
 
   if (!isOpen) {
-    return (
-      <button
-        type="button"
-        className="right-dock-edge-toggle"
-        onClick={onToggleOpen}
-        title={t("展开右侧边栏（内置浏览器与快捷设置 · ⌘B）")}
-        aria-label={t("展开右侧边栏")}
-      >
-        <PanelRightOpen size={17} />
-        <span>{t("浏览器")}</span>
-      </button>
-    );
+    return null;
   }
 
   const activePlatform = QUICK_PLATFORMS.find((p) => p.id === platformId);
@@ -278,18 +276,34 @@ export function RightSideDock({
       />
 
       <header className="right-dock-header">
-        <div className="right-dock-tabs">
+        <div className="right-dock-tabs" role="tablist">
           <button
             type="button"
-            className={activeTab === "browser" ? "is-active" : ""}
+            role="tab"
+            aria-selected={effectiveTab === "browser"}
+            className={effectiveTab === "browser" ? "is-active" : ""}
             onClick={() => onSelectTab("browser")}
           >
             <Globe size={14} />
             {t("浏览器")}
           </button>
+          {contextContent ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === "context"}
+              className={effectiveTab === "context" ? "is-active" : ""}
+              onClick={() => onSelectTab("context")}
+            >
+              <FileText size={14} />
+              {t("议题")}
+            </button>
+          ) : null}
           <button
             type="button"
-            className={activeTab === "settings" ? "is-active" : ""}
+            role="tab"
+            aria-selected={effectiveTab === "settings"}
+            className={effectiveTab === "settings" ? "is-active" : ""}
             onClick={() => onSelectTab("settings")}
           >
             <SlidersHorizontal size={14} />
@@ -308,7 +322,7 @@ export function RightSideDock({
         </button>
       </header>
 
-      {activeTab === "browser" ? (
+      {effectiveTab === "browser" ? (
         <div className="right-dock-browser">
           <div className="right-dock-platforms">
             {QUICK_PLATFORMS.map((plat) => (
@@ -391,6 +405,8 @@ export function RightSideDock({
             )}
           </div>
         </div>
+      ) : effectiveTab === "context" ? (
+        <div className="right-dock-context-body">{contextContent}</div>
       ) : (
         <div className="right-dock-settings">
           <section className="right-dock-setting-card">

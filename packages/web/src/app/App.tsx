@@ -17,6 +17,8 @@ import { AgentPortraitProvider } from "../components/AgentPortrait";
 import { ConversationList } from "../components/ConversationList";
 import { RightSideDock } from "../components/RightSideDock";
 import { RightDockContext, type RightDockBrowserTarget, type RightDockTab } from "../contexts/RightDockContext";
+import { InspectorPanel } from "../features/discussion/InspectorPanel";
+import { useInspectorSections } from "../hooks/useInspectorSections";
 import { CreateTopicDialog } from "../features/discussion/CreateTopicDialog";
 import type { DecisionRecordFocusRequest } from "../features/decisions/DecisionRecordsView";
 import { DesktopSetup } from "../components/DesktopSetup";
@@ -104,7 +106,7 @@ export default function App() {
   const [isManualDecisionOpen, setIsManualDecisionOpen] = useState(false);
   const [isTopicsOpen, setIsTopicsOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
-  const [isContextCollapsed, setIsContextCollapsed] = useState(true);
+  const inspectorSections = useInspectorSections();
   const [isModelRouterOpen, setIsModelRouterOpen] = useState(false);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [rightDockOpen, setRightDockOpen] = useState(false);
@@ -134,7 +136,17 @@ export default function App() {
     };
   }, []);
 
-  // ⌘B / Ctrl+B 快速展开或收缩右侧边栏（内置浏览器与快捷设置）
+  const toggleRightDock = useCallback((preferredTab?: RightDockTab) => {
+    setRightDockOpen((prev) => {
+      const next = !prev;
+      if (next && preferredTab) {
+        setRightDockTab(preferredTab);
+      }
+      return next;
+    });
+  }, []);
+
+  // ⌘B / Ctrl+B 快速展开或收缩右侧边栏（内置浏览器、议题上下文与快捷设置）
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
@@ -151,15 +163,19 @@ export default function App() {
       isOpen: rightDockOpen,
       activeTab: rightDockTab,
       openBrowser: openRightDockBrowser,
+      openContext: () => {
+        setRightDockTab("context");
+        setRightDockOpen(true);
+      },
       openSettings: () => {
         setRightDockTab("settings");
         setRightDockOpen(true);
       },
-      toggleDock: () => setRightDockOpen((prev) => !prev),
+      toggleDock: toggleRightDock,
       closeDock: () => setRightDockOpen(false),
       suspendEmbeddedBrowser,
     }),
-    [rightDockOpen, rightDockTab, openRightDockBrowser, suspendEmbeddedBrowser],
+    [rightDockOpen, rightDockTab, openRightDockBrowser, toggleRightDock, suspendEmbeddedBrowser],
   );
   // null = 对话框关闭；字符串 = 从编辑器带来的草稿（可为空串）
   const [taskDraft, setTaskDraft] = useState<string | null>(null);
@@ -223,9 +239,8 @@ export default function App() {
     setDecisionFocus((current) => ({ topicId, nonce: (current?.nonce ?? 0) + 1 }));
   }
 
-  // 议题视图且工作区没有任何议题、其余单栏视图，或用户收起了上下文栏时，
-  // 主区都退化为单栏（讨论列独占），共用同一个修饰类
-  const showsSingleColumn = route.view !== "discussion" || !selectedTopic || isContextCollapsed;
+  // 桌面端上下文统一收拢进全局右侧边栏，主列始终独占 workspace-grid
+  const showsSingleColumn = true;
 
   const anyShellModalOpen =
     isCreateDialogOpen ||
@@ -234,6 +249,34 @@ export default function App() {
     isPreferencesOpen ||
     taskDraft !== null ||
     pipelineDraft !== null;
+
+  const rightDockContextPanel = selectedTopic ? (
+    <InspectorPanel
+      embedded
+      topic={selectedTopic}
+      participants={content.participants}
+      isRecordingManualDecision={content.isRecordingManualDecision}
+      isOpen
+      onRecordManualDecision={() => setIsManualDecisionOpen(true)}
+      onOpenDecision={() => setTopicDecisionFocusNonce((current) => (current ?? 0) + 1)}
+      onClose={() => setRightDockOpen(false)}
+      orchestration={orch.orchestration}
+      orchestrationBusyAction={orch.busyAction}
+      onUpdateMember={orch.updateDiscussionMember}
+      onStartCycle={orch.startCycle}
+      onAnswerCycleQuestion={orch.answerCycleQuestion}
+      onSubmitFixes={orch.submitFixes}
+      onAbandonCycle={orch.abandonCycle}
+      onStartRun={(runId) => orch.runAction("start", runId)}
+      onApproveRun={orch.approveRun}
+      onCancelRun={(runId) => orch.runAction("cancel", runId)}
+      onRecoverRun={(runId) => orch.runAction("recover", runId)}
+      onCloseRuntimeBinding={(bindingId) => orch.runtimeBindingAction("close", bindingId)}
+      onReopenRuntimeBinding={(bindingId) => orch.runtimeBindingAction("reopen", bindingId)}
+      expandedSections={inspectorSections.expandedSections}
+      onToggleSection={inspectorSections.onToggleSection}
+    />
+  ) : undefined;
 
   return (
     <RightDockContext.Provider value={rightDockContextValue}>
@@ -246,7 +289,9 @@ export default function App() {
         attentionCount={orch.orchestration?.activity?.attention}
         onNavigate={navigate} onOpenTopics={() => setIsTopicsOpen(true)}
         onOpenPreferences={() => setIsPreferencesOpen(true)}
-        onOpenSettings={() => setIsModelRouterOpen(true)} />
+        onOpenSettings={() => setIsModelRouterOpen(true)}
+        isRightDockOpen={rightDockOpen}
+        onToggleRightDock={() => toggleRightDock()} />
       <ConversationList key={desktopSettings?.currentProjectPath ?? workspace.project.id} repository={repository} notify={setToastMessage} project={workspace.project} topics={visibleTopics} activity={orch.orchestration?.activity} tasks={taskStream.tasks} latestDelegations={taskStream.latestDelegations}
         pipelines={pipelineStream.pipelines} route={route} selectedTopicId={selectedTopic?.id ?? ""}
         isOpen={isTopicsOpen} searchQuery={searchQuery} desktopSettings={desktopSettings ?? undefined}
@@ -259,13 +304,13 @@ export default function App() {
           projectPath={desktopSettings?.currentProjectPath ?? undefined} content={content}
           orchestrationState={orch} topicActions={topicActions} decisionFocus={decisionFocus}
           topicDecisionFocusNonce={topicDecisionFocusNonce} isInspectorOpen={isInspectorOpen}
-          isContextCollapsed={isContextCollapsed}
+          isContextCollapsed={!rightDockOpen}
           onOpenTopic={openTopic} onOpenDecisionRecord={handleOpenDecisionRecord}
           onCreateTopic={() => setIsCreateDialogOpen(true)}
           onOpenManualDecision={() => setIsManualDecisionOpen(true)}
           onFocusTopicDecision={() => setTopicDecisionFocusNonce((current) => (current ?? 0) + 1)}
           onOpenInspector={() => setIsInspectorOpen(true)}
-          onToggleContext={() => setIsContextCollapsed((current) => !current)}
+          onToggleContext={() => toggleRightDock()}
           onCloseInspector={() => setIsInspectorOpen(false)}
           onOpenTaskCreate={setTaskDraft} onOpenPipelineCreate={setPipelineDraft}
           onDispatchPipeline={handleDispatchPipeline}
@@ -281,12 +326,12 @@ export default function App() {
         suspended={anyShellModalOpen || rightDockSuspendCount > 0}
         agents={delegationAgents}
         themePreference={themePreference}
+        contextContent={rightDockContextPanel}
         onThemeChange={setThemePreference}
         onSelectTab={setRightDockTab}
         onSelectPlatform={(pid, nextUrl, shouldNav) =>
           openRightDockBrowser({ platformId: pid, url: nextUrl, navigate: shouldNav })
         }
-        onToggleOpen={() => setRightDockOpen((prev) => !prev)}
         onClose={() => setRightDockOpen(false)}
         onOpenModelRouter={() => setIsModelRouterOpen(true)}
         onOpenPreferences={() => setIsPreferencesOpen(true)}
