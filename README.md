@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.18.4**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.18.5**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,10 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.18.5 — 2026-12-10
+
+- Fixed the right-dock split resizer being blocked by the native `WKWebView` along the lower height by moving the full-height `16px` drag handle into the outer column gutter with a `4px` left inset on the browser viewport and a centered hover/drag pill indicator.
 
 ### 0.18.4 — 2026-12-09
 

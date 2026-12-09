@@ -307,7 +307,8 @@ export function RightSideDock({
         title={t("左右拖拽自由调整宽度（可拉到最大）")}
       />
 
-      <header className="right-dock-header">
+      <div className="right-dock-inner">
+        <header className="right-dock-header">
         <div className="right-dock-tabs" role="tablist">
           <button
             type="button"
@@ -521,6 +522,7 @@ export function RightSideDock({
           </section>
         </div>
       )}
+      </div>
     </aside>
   );
 }

@@ -16,8 +16,18 @@
   box-shadow: var(--glass-shadow);
   backdrop-filter: blur(var(--glass-blur)) saturate(150%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
-  overflow: hidden;
+  /* 保持 overflow: visible，让左侧拖拽条完整铺在两栏之间的缝隙外侧，永不被原生 WKWebView 遮挡 */
+  overflow: visible;
   color: var(--color-text);
+}
+
+.right-dock-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  border-radius: inherit;
+  overflow: hidden;
 }
 
 .right-dock-panel.is-maximized {
@@ -25,21 +35,38 @@
   max-width: none;
 }
 
+/* 铺满左右分栏缝隙（--shell-gap: 12px）+ 右面板左边缘 4px，总宽 16px，从顶到底完整可拖 */
 .right-dock-resizer {
   position: absolute;
-  left: 0;
+  left: calc(-1 * var(--shell-gap));
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: calc(var(--shell-gap) + 4px);
   cursor: col-resize;
-  z-index: 8;
-  transition: background var(--transition-fast);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.right-dock-resizer:hover,
-.right-dock-resizer.is-dragging {
+.right-dock-resizer::after {
+  content: "";
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background var(--transition-fast), height var(--transition-fast), opacity var(--transition-fast);
+}
+
+.right-dock-resizer:hover::after {
+  background: var(--color-border-strong);
+  height: 64px;
+}
+
+.right-dock-resizer.is-dragging::after {
   background: var(--color-focus);
-  opacity: 0.45;
+  height: 100%;
+  opacity: 0.7;
 }
 
 .right-dock-header {
@@ -211,6 +238,8 @@
 .right-dock-viewport {
   flex: 1;
   min-height: 240px;
+  /* 左边缘留出 4px 安全区，避免原生 WKWebView 覆盖拖拽条右侧命中区 */
+  margin-left: 4px;
   position: relative;
   background: var(--color-surface-subtle);
   display: flex;
