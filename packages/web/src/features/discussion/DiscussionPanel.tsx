@@ -9,7 +9,7 @@
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { Archive, ArrowDown, Check, CheckCircle2, Copy, FileCheck2, PanelRight, PanelRightClose, PanelRightOpen, Sparkles } from "lucide-react";
+import { Archive, ArrowDown, Check, CheckCircle2, Copy, FileCheck2, FileText, PanelRight, PanelRightClose, PanelRightOpen, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CouncilMessage,
@@ -22,6 +22,7 @@ import type {
   WorkItemStatus,
 } from "../../types/council";
 import type {
+  GroupPatch,
   OrchestrationAdapter,
   OrchestrationSnapshot,
   WorkItemDelegation,
@@ -36,8 +37,9 @@ import {
   selectAgentReplyActivity,
 } from "./AgentReplyActivity";
 import { Composer, type MentionPublishRequest, type QuoteSeed } from "./Composer";
+import { DiscussionMembers } from "./DiscussionMembers";
 import { DecisionCard } from "../../components/DecisionCard";
-import { ImplementationProgress } from "../../components/ImplementationProgress";
+import { ImplementationProgress, ImplementationSummary } from "../../components/ImplementationProgress";
 import { MarkdownContent } from "../../components/MarkdownContent";
 import { MessageCard } from "./MessageCard";
 import { ProductWorkflowView, type ProductWorkflowProps } from "../workflows/ProductWorkflowView";
@@ -95,6 +97,7 @@ export interface DiscussionPanelProps {
   /** 按源消息 ID 索引的已启动（未取消）流水线，用于在讨论区标明「已启动流水线」 */
   dispatchedPipelinesByMessage?: ReadonlyMap<string, PipelineSummary>;
   onOpenPipeline?: (pipelineId: string) => void;
+  onUpdateMember?: (id: string, patch: GroupPatch) => Promise<void>;
 }
 
 type DiscussionTab = "discussion" | "decision" | "tasks" | "assets" | "workflow" | "metadata";
@@ -157,6 +160,7 @@ export function DiscussionPanel({
   onDispatchPipeline,
   dispatchedPipelinesByMessage,
   onOpenPipeline,
+  onUpdateMember,
 }: DiscussionPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<DiscussionTab>("discussion");
@@ -892,6 +896,93 @@ export function DiscussionPanel({
               </span>
             </div>
           </div>
+
+          {/* 议题群聊成员与上下文压缩设置（已从旧右侧栏整合进元数据，避免重复展示基础属性） */}
+          {onUpdateMember ? (
+            <div className="metadata-section-card">
+              <DiscussionMembers
+                key={topic.id}
+                snapshot={orchestration?.activeTopicId === topic.id ? orchestration : null}
+                update={onUpdateMember}
+              />
+            </div>
+          ) : null}
+
+          {/* 实施进度与人工决策快捷入口 */}
+          <div className="metadata-section-card">
+            <ImplementationSummary topic={topic} />
+            {topic.status !== "decided" && topic.status !== "closed" ? (
+              <button
+                className="secondary-button manual-decision-entry"
+                type="button"
+                disabled={isRecordingManualDecision}
+                onClick={onRecordManualDecision}
+              >
+                <FileText size={15} />
+                {t("记录独立人工决策")}
+              </button>
+            ) : null}
+          </div>
+
+          {topic.constraints.length > 0 ? (
+            <div className="metadata-field">
+              <span className="metadata-label">
+                {t("约束条件")} ({topic.constraints.length})
+              </span>
+              <ul className="inspector-list constraint-list">
+                {topic.constraints.map((constraint) => (
+                  <li key={constraint.id}>
+                    {constraint.tone === "warning" ? (
+                      <TriangleAlert className="warning-icon" size={15} />
+                    ) : (
+                      <Check className="positive-icon" size={15} />
+                    )}
+                    <span>{constraint.label}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {topic.evidence.length > 0 ? (
+            <div className="metadata-field">
+              <span className="metadata-label">
+                {t("关键证据")} ({topic.evidence.length})
+              </span>
+              <ul className="inspector-list">
+                {topic.evidence.map((item) => (
+                  <li key={item.id}>
+                    <FileText size={15} />
+                    <div>
+                      <strong>{item.label}</strong>
+                      {item.meta ? <small>{item.meta}</small> : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {topic.alternatives.length > 0 ? (
+            <div className="metadata-field">
+              <span className="metadata-label">
+                {t("备选方案")} ({topic.alternatives.length})
+              </span>
+              <ul className="inspector-list">
+                {topic.alternatives.map((alt) => (
+                  <li key={alt.id}>
+                    <div>
+                      <strong>{alt.title}</strong>
+                      <small>
+                        {participantFromActorSnapshot(alt.authorSnapshot, participants.get(alt.author))?.name ?? alt.author}
+                        {alt.createdLabel ? ` · ${alt.createdLabel}` : ""}
+                      </small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       )}
       <MediaStudioDialog

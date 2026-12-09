@@ -2764,11 +2764,11 @@
   display: grid;
   flex: 1;
   min-height: 0;
-  gap: 22px;
+  width: min(100%, 780px);
+  gap: 20px;
   align-content: start;
-  max-width: 640px;
   margin: 0 auto;
-  padding: 26px 24px 32px;
+  padding: 24px 24px 36px;
   overflow-x: hidden;
   overflow-y: auto;
 }

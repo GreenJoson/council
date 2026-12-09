@@ -62,16 +62,16 @@ fn parse_http_url(raw: &str) -> Result<Url, String> {
     }
 }
 
-fn clamp_bounds(bounds: &BrowserBounds) -> Rect {
+fn clamp_bounds(bounds: &BrowserBounds, y_offset: f64) -> Rect {
     let safe_x = if bounds.x.is_finite() {
         bounds.x.max(0.0)
     } else {
         0.0
     };
     let safe_y = if bounds.y.is_finite() {
-        bounds.y.max(0.0)
+        (bounds.y + y_offset).max(0.0)
     } else {
-        0.0
+        y_offset.max(0.0)
     };
     let safe_w = if bounds.width.is_finite() {
         bounds.width.max(120.0)
@@ -87,6 +87,32 @@ fn clamp_bounds(bounds: &BrowserBounds) -> Rect {
         position: LogicalPosition::new(safe_x, safe_y).into(),
         size: LogicalSize::new(safe_w, safe_h).into(),
     }
+}
+
+/// 计算 macOS 标准标题栏高度（窗口化约 28pt，全屏自动为 0），修正 wry Child WKWebView 相对父视图的纵向基准差，
+/// 确保内嵌浏览器精准落在地址栏下方，既不遮挡地址栏也不在底部留空。
+fn macos_titlebar_offset(app: &AppHandle) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(window) = app.get_window("main")
+            && let (Ok(outer), Ok(inner), Ok(scale)) = (
+                window.outer_size(),
+                window.inner_size(),
+                window.scale_factor(),
+            )
+        {
+            let scale = if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            };
+            let diff = (outer.height as f64 - inner.height as f64).max(0.0);
+            return (diff / scale).min(48.0);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    0.0
 }
 
 fn hide_other_embedded(app: &AppHandle, keep_label: Option<&str>) {
@@ -108,7 +134,8 @@ pub fn embedded_browser_open(
     let pid = sanitize_platform_id(&platform_id)?;
     let parsed_url = parse_http_url(&url)?;
     let label = label_for(&pid);
-    let rect = clamp_bounds(&bounds);
+    let y_offset = macos_titlebar_offset(&app);
+    let rect = clamp_bounds(&bounds, y_offset);
 
     hide_other_embedded(&app, Some(&label));
 
@@ -139,7 +166,7 @@ pub fn embedded_browser_open(
         builder = builder.data_store_identifier(data_store_id_for(&pid));
     }
 
-    let pos = LogicalPosition::new(bounds.x.max(0.0), bounds.y.max(0.0));
+    let pos = LogicalPosition::new(bounds.x.max(0.0), (bounds.y + y_offset).max(0.0));
     let size = LogicalSize::new(bounds.width.max(120.0), bounds.height.max(120.0));
 
     let webview = window
@@ -157,9 +184,10 @@ pub fn embedded_browser_set_bounds(
 ) -> Result<(), String> {
     let pid = sanitize_platform_id(&platform_id)?;
     let label = label_for(&pid);
+    let y_offset = macos_titlebar_offset(&app);
     if let Some(webview) = app.get_webview(&label) {
         webview
-            .set_bounds(clamp_bounds(&bounds))
+            .set_bounds(clamp_bounds(&bounds, y_offset))
             .map_err(|e| format!("调整内嵌浏览器尺寸失败：{e}"))?;
     }
     Ok(())

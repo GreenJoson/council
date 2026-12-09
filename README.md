@@ -8,7 +8,7 @@ English · [简体中文](README.zh.md)
 
 Council connects Claude, Codex, and other configured agents around the same project and topic. Move from a proposal to independent review, a human decision, and isolated implementation without manually ferrying messages between chat windows.
 
-The current desktop release is **0.18.2**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
+The current desktop release is **0.18.3**. The desktop packaging configuration supports macOS Apple Silicon and Intel; the current release has been validated on Apple Silicon. Windows and Linux desktop packages are not provided by the current build configuration.
 
 ## Why Council?
 
@@ -220,6 +220,12 @@ For contributions, describe the user-visible problem, keep changes within the ow
 ## Changelog
 
 Release review records live in `docs/` (Chinese). Versions before 0.9.2 are only in the git history.
+
+### 0.18.3 — 2026-12-09
+
+- **Full-range Right Sidebar Resizing & One-Click Maximize**: Removed the 62% width cap so the right sidebar drags smoothly from `340px` up to near full-screen (automatically hiding the topic list when wide so both sides adapt fluidly), with a one-click Maximize/Restore button and smooth drag preview that never reloads pages or loses pointer capture to the native WebView.
+- **Fixed macOS Embedded Browser Titlebar Offset**: Dynamically offsets child WKWebView Y-coordinates by the macOS titlebar height (`outer_size - inner_size`) so the embedded browser sits pixel-accurately below the URL bar.
+- **Merged Topic Context into Metadata Tab**: Removed the redundant "Topic" tab from the right sidebar (leaving pure `Browser | Quick Settings`) and consolidated Group Members, Implementation Summary, Manual Decision entry, and Constraints/Evidence/Alternatives into the topic's Metadata tab without duplicate fields.
 
 ### 0.18.2 — 2026-12-09
 

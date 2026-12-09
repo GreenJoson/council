@@ -1,18 +1,19 @@
 /**
- * @input  依赖：embedded-browser IPC、openPlatformLoginWindow、usePublishCopyAgent、主题/语言设置、可选议题上下文视图与可用 Agent 列表
- * @output 导出：RightSideDock（全局唯一可收缩隐藏、可拖拽改宽的右侧边栏：原生内嵌浏览器 + 议题上下文 + 快捷设置）
- * @pos    严格锁定在主壳第 4 列（grid-column: 4; grid-row: 1），绝不挤压左侧导航或会话列表；
- *         顶部采用统一分段控件在「浏览器 / 议题 / 设置」间切换，右侧原生 Child WKWebView 严格贴合下方视口
+ * @input  依赖：embedded-browser IPC、openPlatformLoginWindow、usePublishCopyAgent、主题/语言设置与可用 Agent 列表
+ * @output 导出：RightSideDock（全局唯一可收缩、可自由拖宽至全屏自适应的右侧边栏：原生内嵌浏览器 + 快捷设置）
+ * @pos    严格锁定在主壳最右列，支持从 340px 无上限拖拉至几乎全屏（拖宽时自动隐藏左列表让主工作区与浏览器双向自适应），
+ *         并提供一键最大化/还原按钮与拖拽零抢焦预览，彻底解决拖拽卡顿与 WebView 吃事件问题
  *
  * ⚠️ 一旦本文件被更新，务必更新以上注释
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ExternalLink,
-  FileText,
   Globe,
+  Maximize2,
+  Minimize2,
   PanelRightClose,
   RotateCw,
   Settings2,
@@ -86,11 +87,11 @@ const WIDTH_STORAGE_KEY = "council.rightDock.width";
 function readInitialWidth(): number {
   try {
     const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
-    if (Number.isFinite(raw) && raw >= 420 && raw <= 1040) return raw;
+    if (Number.isFinite(raw) && raw >= 340 && raw <= 2400) return raw;
   } catch {
     // 忽略读取异常
   }
-  return 560;
+  return 580;
 }
 
 export interface RightSideDockProps {
@@ -100,12 +101,14 @@ export interface RightSideDockProps {
   url: string;
   navNonce: number;
   suspended: boolean;
+  isMaximized: boolean;
   agents: readonly OrchestrationAdapter[];
   themePreference: ThemePreference;
-  contextContent?: ReactNode;
   onThemeChange: (next: ThemePreference) => void;
   onSelectTab: (tab: RightDockTab) => void;
   onSelectPlatform: (platformId: string, url: string, navigate?: boolean) => void;
+  onWidthModeChange: (wide: boolean) => void;
+  onToggleMaximize: () => void;
   onClose: () => void;
   onOpenModelRouter: () => void;
   onOpenPreferences: () => void;
@@ -118,18 +121,21 @@ export function RightSideDock({
   url,
   navNonce,
   suspended,
+  isMaximized,
   agents,
   themePreference,
-  contextContent,
   onThemeChange,
   onSelectTab,
   onSelectPlatform,
+  onWidthModeChange,
+  onToggleMaximize,
   onClose,
   onOpenModelRouter,
   onOpenPreferences,
 }: RightSideDockProps) {
   const { t, locale, setLocale } = useI18n();
   const [width, setWidth] = useState<number>(() => readInitialWidth());
+  const [isResizing, setIsResizing] = useState(false);
   const [addressInput, setAddressInput] = useState(url);
   const [browserError, setBrowserError] = useState<string>();
   const [copyAgentId, setCopyAgentId] = usePublishCopyAgent();
@@ -140,24 +146,24 @@ export function RightSideDock({
 
   useEffect(() => {
     widthRef.current = width;
-  }, [width]);
+    // 拖宽到挤压左侧列表时自动通知外层隐藏会话列表，让左右两边都能从容自适应
+    const needsWide = isOpen && !isMaximized && width > Math.max(640, window.innerWidth - 760);
+    onWidthModeChange(needsWide);
+  }, [isOpen, isMaximized, width, onWidthModeChange]);
 
   useEffect(() => {
     setAddressInput(url);
   }, [url]);
-
-  const effectiveTab: RightDockTab =
-    activeTab === "context" && !contextContent ? "browser" : activeTab;
 
   const availableAgents = useMemo(
     () => agents.filter((a) => a.available),
     [agents],
   );
 
-  // 同步原生 Child WKWebView 的显示、隐藏与视口精确位置（严格限定在右侧第 4 列视口内）
+  // 1) 打开/切平台/恢复显示时对齐或导航（不把 width 放进依赖，避免拖拽宽度时重复重载页面）
   useEffect(() => {
     if (!nativeAvailable) return;
-    if (!isOpen || effectiveTab !== "browser" || suspended) {
+    if (!isOpen || activeTab !== "browser" || suspended || isResizing) {
       void hideAllEmbeddedBrowsers();
       return;
     }
@@ -175,19 +181,18 @@ export function RightSideDock({
       };
     };
 
-    const syncOpen = (shouldNavigate: boolean) => {
+    const syncOpen = () => {
       const bounds = measureBounds();
       if (!bounds) return;
       setBrowserError(undefined);
-      void openEmbeddedBrowser(platformId, url, bounds, shouldNavigate).catch((err) => {
+      void openEmbeddedBrowser(platformId, url, bounds, navNonce > 0).catch((err) => {
         setBrowserError(err instanceof Error ? err.message : String(err));
       });
     };
 
-    // 双帧等待确保 CSS Grid 四列稳定后再放置原生子 WebView
     let raf2 = 0;
     const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => syncOpen(true));
+      raf2 = window.requestAnimationFrame(syncOpen);
     });
 
     const onResize = () => {
@@ -207,7 +212,7 @@ export function RightSideDock({
       observer.disconnect();
       window.removeEventListener("resize", onResize);
     };
-  }, [nativeAvailable, isOpen, effectiveTab, suspended, platformId, url, navNonce, width]);
+  }, [nativeAvailable, isOpen, activeTab, suspended, isResizing, platformId, url, navNonce, isMaximized]);
 
   useEffect(() => {
     return () => {
@@ -219,19 +224,30 @@ export function RightSideDock({
 
   function startResize(event: React.MouseEvent) {
     event.preventDefault();
+    if (isMaximized) {
+      onToggleMaximize();
+    }
     draggingRef.current = true;
+    setIsResizing(true);
     document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
-      const maxW = Math.min(1040, Math.round(window.innerWidth * 0.62));
-      const next = Math.max(400, Math.min(maxW, window.innerWidth - e.clientX - 12));
+      // 左侧仅需留出图标栏 + 最小主工作区，允许自由向右/向左拖到几乎全屏
+      const maxW = Math.max(460, window.innerWidth - 160);
+      const next = Math.max(340, Math.min(maxW, window.innerWidth - e.clientX - 12));
       setWidth(next);
     };
     const onUp = () => {
+      if (!draggingRef.current) return;
       draggingRef.current = false;
+      setIsResizing(false);
       document.body.style.userSelect = "";
+      document.body.style.cursor = "";
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
       try {
         window.localStorage.setItem(WIDTH_STORAGE_KEY, String(widthRef.current));
       } catch {
@@ -240,6 +256,7 @@ export function RightSideDock({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   }
 
   function handleNavigateSubmit(event: React.FormEvent) {
@@ -265,14 +282,14 @@ export function RightSideDock({
 
   return (
     <aside
-      className="right-dock-panel"
-      style={{ width: `${width}px` }}
+      className={`right-dock-panel ${isMaximized ? "is-maximized" : ""}`}
+      style={isMaximized ? undefined : { width: `${width}px` }}
       aria-label={t("右侧边栏")}
     >
       <div
-        className="right-dock-resizer"
+        className={`right-dock-resizer ${isResizing ? "is-dragging" : ""}`}
         onMouseDown={startResize}
-        title={t("拖拽调整右侧栏宽度")}
+        title={t("左右拖拽自由调整宽度（可拉到最大）")}
       />
 
       <header className="right-dock-header">
@@ -280,30 +297,18 @@ export function RightSideDock({
           <button
             type="button"
             role="tab"
-            aria-selected={effectiveTab === "browser"}
-            className={effectiveTab === "browser" ? "is-active" : ""}
+            aria-selected={activeTab === "browser"}
+            className={activeTab === "browser" ? "is-active" : ""}
             onClick={() => onSelectTab("browser")}
           >
             <Globe size={14} />
             {t("浏览器")}
           </button>
-          {contextContent ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveTab === "context"}
-              className={effectiveTab === "context" ? "is-active" : ""}
-              onClick={() => onSelectTab("context")}
-            >
-              <FileText size={14} />
-              {t("议题")}
-            </button>
-          ) : null}
           <button
             type="button"
             role="tab"
-            aria-selected={effectiveTab === "settings"}
-            className={effectiveTab === "settings" ? "is-active" : ""}
+            aria-selected={activeTab === "settings"}
+            className={activeTab === "settings" ? "is-active" : ""}
             onClick={() => onSelectTab("settings")}
           >
             <SlidersHorizontal size={14} />
@@ -311,18 +316,29 @@ export function RightSideDock({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="right-dock-icon-btn"
-          onClick={onClose}
-          title={t("收缩隐藏右侧边栏（⌘B）")}
-          aria-label={t("收缩隐藏右侧边栏")}
-        >
-          <PanelRightClose size={16} />
-        </button>
+        <div className="right-dock-header-actions">
+          <button
+            type="button"
+            className="right-dock-icon-btn"
+            onClick={onToggleMaximize}
+            title={t(isMaximized ? "还原分栏宽度" : "最大化展开右侧边栏")}
+            aria-label={t(isMaximized ? "还原分栏宽度" : "最大化展开右侧边栏")}
+          >
+            {isMaximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+          <button
+            type="button"
+            className="right-dock-icon-btn"
+            onClick={onClose}
+            title={t("收缩隐藏右侧边栏（⌘B）")}
+            aria-label={t("收缩隐藏右侧边栏")}
+          >
+            <PanelRightClose size={16} />
+          </button>
+        </div>
       </header>
 
-      {effectiveTab === "browser" ? (
+      {activeTab === "browser" ? (
         <div className="right-dock-browser">
           <div className="right-dock-platforms">
             {QUICK_PLATFORMS.map((plat) => (
@@ -396,6 +412,11 @@ export function RightSideDock({
                   </button>
                 )}
               </div>
+            ) : isResizing ? (
+              <div className="right-dock-web-fallback">
+                <strong>{width} px</strong>
+                <p>{t("松开鼠标后浏览器将立即贴合新宽度。")}</p>
+              </div>
             ) : suspended ? (
               <div className="right-dock-web-fallback">
                 <p>{t("弹窗打开期间已暂时收起浏览器画面，关闭弹窗后自动恢复。")}</p>
@@ -405,8 +426,6 @@ export function RightSideDock({
             )}
           </div>
         </div>
-      ) : effectiveTab === "context" ? (
-        <div className="right-dock-context-body">{contextContent}</div>
       ) : (
         <div className="right-dock-settings">
           <section className="right-dock-setting-card">

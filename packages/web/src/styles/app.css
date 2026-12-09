@@ -130,7 +130,40 @@ textarea:focus-visible {
 }
 
 .app-shell.has-right-dock {
-  grid-template-columns: var(--rail-width) var(--list-width) minmax(360px, 1fr) auto;
+  grid-template-columns: var(--rail-width) var(--list-width) minmax(200px, 1fr) auto;
+}
+
+/* 右侧边栏被拖宽时自动隐藏会话列表，把空间释放给左右主区与浏览器双向自适应 */
+.app-shell.has-right-dock-wide {
+  grid-template-columns: var(--rail-width) minmax(220px, 1fr) auto;
+}
+
+.app-shell.has-right-dock-wide > .topic-sidebar {
+  display: none;
+}
+
+.app-shell.has-right-dock-wide > .workspace-grid {
+  grid-column: 2;
+}
+
+.app-shell.has-right-dock-wide > .right-dock-panel {
+  grid-column: 3;
+}
+
+/* 右侧边栏点击「最大化」时铺满主区域，仅保留最左侧 56px 图标栏 */
+.app-shell.has-right-dock-max {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
+.app-shell.has-right-dock-max > .topic-sidebar,
+.app-shell.has-right-dock-max > .workspace-grid {
+  display: none;
+}
+
+.app-shell.has-right-dock-max > .right-dock-panel {
+  grid-column: 2;
+  width: 100% !important;
+  max-width: none;
 }
 
 .app-shell > .nav-rail {

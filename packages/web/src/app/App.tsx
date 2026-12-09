@@ -17,8 +17,6 @@ import { AgentPortraitProvider } from "../components/AgentPortrait";
 import { ConversationList } from "../components/ConversationList";
 import { RightSideDock } from "../components/RightSideDock";
 import { RightDockContext, type RightDockBrowserTarget, type RightDockTab } from "../contexts/RightDockContext";
-import { InspectorPanel } from "../features/discussion/InspectorPanel";
-import { useInspectorSections } from "../hooks/useInspectorSections";
 import { CreateTopicDialog } from "../features/discussion/CreateTopicDialog";
 import type { DecisionRecordFocusRequest } from "../features/decisions/DecisionRecordsView";
 import { DesktopSetup } from "../components/DesktopSetup";
@@ -106,10 +104,11 @@ export default function App() {
   const [isManualDecisionOpen, setIsManualDecisionOpen] = useState(false);
   const [isTopicsOpen, setIsTopicsOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
-  const inspectorSections = useInspectorSections();
   const [isModelRouterOpen, setIsModelRouterOpen] = useState(false);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [rightDockOpen, setRightDockOpen] = useState(false);
+  const [rightDockMaximized, setRightDockMaximized] = useState(false);
+  const [rightDockWide, setRightDockWide] = useState(false);
   const [rightDockTab, setRightDockTab] = useState<RightDockTab>("browser");
   const [rightDockPlatform, setRightDockPlatform] = useState("weixin-channels");
   const [rightDockUrl, setRightDockUrl] = useState("https://channels.weixin.qq.com/platform/post/create");
@@ -163,10 +162,6 @@ export default function App() {
       isOpen: rightDockOpen,
       activeTab: rightDockTab,
       openBrowser: openRightDockBrowser,
-      openContext: () => {
-        setRightDockTab("context");
-        setRightDockOpen(true);
-      },
       openSettings: () => {
         setRightDockTab("settings");
         setRightDockOpen(true);
@@ -239,7 +234,7 @@ export default function App() {
     setDecisionFocus((current) => ({ topicId, nonce: (current?.nonce ?? 0) + 1 }));
   }
 
-  // 桌面端上下文统一收拢进全局右侧边栏，主列始终独占 workspace-grid
+  // 桌面端上下文已整合进议题「元数据」页，主列始终独占 workspace-grid
   const showsSingleColumn = true;
 
   const anyShellModalOpen =
@@ -250,40 +245,21 @@ export default function App() {
     taskDraft !== null ||
     pipelineDraft !== null;
 
-  const rightDockContextPanel = selectedTopic ? (
-    <InspectorPanel
-      embedded
-      topic={selectedTopic}
-      participants={content.participants}
-      isRecordingManualDecision={content.isRecordingManualDecision}
-      isOpen
-      onRecordManualDecision={() => setIsManualDecisionOpen(true)}
-      onOpenDecision={() => setTopicDecisionFocusNonce((current) => (current ?? 0) + 1)}
-      onClose={() => setRightDockOpen(false)}
-      orchestration={orch.orchestration}
-      orchestrationBusyAction={orch.busyAction}
-      onUpdateMember={orch.updateDiscussionMember}
-      onStartCycle={orch.startCycle}
-      onAnswerCycleQuestion={orch.answerCycleQuestion}
-      onSubmitFixes={orch.submitFixes}
-      onAbandonCycle={orch.abandonCycle}
-      onStartRun={(runId) => orch.runAction("start", runId)}
-      onApproveRun={orch.approveRun}
-      onCancelRun={(runId) => orch.runAction("cancel", runId)}
-      onRecoverRun={(runId) => orch.runAction("recover", runId)}
-      onCloseRuntimeBinding={(bindingId) => orch.runtimeBindingAction("close", bindingId)}
-      onReopenRuntimeBinding={(bindingId) => orch.runtimeBindingAction("reopen", bindingId)}
-      expandedSections={inspectorSections.expandedSections}
-      onToggleSection={inspectorSections.onToggleSection}
-    />
-  ) : undefined;
+  const shellClasses = [
+    "app-shell",
+    rightDockOpen ? "has-right-dock" : "",
+    rightDockOpen && rightDockWide ? "has-right-dock-wide" : "",
+    rightDockOpen && rightDockMaximized ? "has-right-dock-max" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <RightDockContext.Provider value={rightDockContextValue}>
     <AgentPortraitProvider entries={orch.orchestration?.capabilities?.agentAvatars}>
     <ExecutionRepositoryContext.Provider value={orchestrationRepository}>
     <ProjectFilesProvider projectKey={`${desktopSettings?.logLibrary ?? ""}:${desktopSettings?.currentProjectPath ?? workspace.project.id}`}>
-    <div className={`app-shell ${rightDockOpen ? "has-right-dock" : ""}`}>
+    <div className={shellClasses}>
       <NavRail activeView={route.view} activeTopicId={content.activeTopicId || undefined}
         activeAgentCount={orch.orchestration?.activity?.activeAgents}
         attentionCount={orch.orchestration?.activity?.attention}
@@ -324,15 +300,20 @@ export default function App() {
         url={rightDockUrl}
         navNonce={rightDockNavNonce}
         suspended={anyShellModalOpen || rightDockSuspendCount > 0}
+        isMaximized={rightDockMaximized}
         agents={delegationAgents}
         themePreference={themePreference}
-        contextContent={rightDockContextPanel}
         onThemeChange={setThemePreference}
         onSelectTab={setRightDockTab}
         onSelectPlatform={(pid, nextUrl, shouldNav) =>
           openRightDockBrowser({ platformId: pid, url: nextUrl, navigate: shouldNav })
         }
-        onClose={() => setRightDockOpen(false)}
+        onWidthModeChange={setRightDockWide}
+        onToggleMaximize={() => setRightDockMaximized((prev) => !prev)}
+        onClose={() => {
+          setRightDockOpen(false);
+          setRightDockMaximized(false);
+        }}
         onOpenModelRouter={() => setIsModelRouterOpen(true)}
         onOpenPreferences={() => setIsPreferencesOpen(true)}
       />

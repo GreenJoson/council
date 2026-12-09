@@ -190,6 +190,7 @@ export function WorkspaceMain({
         onDispatchPipeline={onDispatchPipeline}
         dispatchedPipelinesByMessage={dispatchedPipelinesByMessage}
         onOpenPipeline={onOpenPipeline}
+        onUpdateMember={orch.updateDiscussionMember}
       />
       {/* 桌面端上下文统一收拢进全局右侧边栏（RightSideDock），此处仅保留窄屏抽屉兜底 */}
       {isInspectorOpen ? (
