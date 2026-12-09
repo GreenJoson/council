@@ -101,10 +101,31 @@ const runBatchBodySchema = z.strictObject({
   taskIds: z.array(z.string().trim().min(1).max(128)).min(1).max(20),
 });
 
+const reportTaskBodySchema = z.strictObject({
+  status: z.enum(["needs_login", "ready_to_publish", "draft_saved", "failed"]),
+  lastMessage: z.string().trim().max(1000).optional(),
+  lastUrl: z.string().trim().max(2048).optional(),
+  uploadedFiles: z.number().int().min(0).max(50).optional(),
+  filledFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+});
+
 const exportCardQuerySchema = z.strictObject({
   folder: z.string().trim().min(1).max(80),
   filename: z.string().trim().min(1).max(80),
 });
+
+function inferPublishMediaMime(filePath: string, kind: "video" | "image"): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
+  if (ext === ".mov") return "video/quicktime";
+  if (ext === ".webm") return "video/webm";
+  if (ext === ".mkv") return "video/x-matroska";
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".gif") return "image/gif";
+  return kind === "video" ? "video/mp4" : "image/png";
+}
 
 export function registerPublishRoutes(app: Express, context: HttpRouteContext): void {
   const { config, database, orchestration, projectFiles } = context;
@@ -337,6 +358,74 @@ export function registerPublishRoutes(app: Express, context: HttpRouteContext): 
       throw new HttpError(404, "发布任务不存在。");
     }
     sendSuccess(response, { deleted: true }, "发布任务已删除。");
+  });
+
+  app.post("/api/v1/publish/tasks/:taskId/prepare", async (request, response) => {
+    const { taskId } = parse(taskParamsSchema, request.params);
+    const task = store.get(taskId);
+    if (!task) {
+      throw new HttpError(404, "发布任务不存在。");
+    }
+    const topic = database.getTopic(task.topicId);
+    const projectPath = topic.projectPath ?? task.projectPath;
+    const spec = getPublishPlatform(task.platformId);
+    const targetUrl =
+      task.mode === "image-note" && spec.imagePublishUrl
+        ? spec.imagePublishUrl
+        : spec.videoPublishUrl;
+
+    const mediaFiles: Array<{ path: string; name: string; mimeType: string; byteSize: number }> = [];
+    for (const ref of task.media) {
+      const absPath = await resolveMediaAbsolutePath(projectPath, ref);
+      const info = await stat(absPath);
+      mediaFiles.push({
+        path: absPath,
+        name: path.basename(absPath) || ref.name,
+        mimeType: inferPublishMediaMime(absPath, ref.kind),
+        byteSize: info.size,
+      });
+    }
+    let coverFile: { path: string; name: string; mimeType: string; byteSize: number } | undefined;
+    if (task.cover) {
+      const absCover = await resolveMediaAbsolutePath(projectPath, task.cover);
+      const coverInfo = await stat(absCover);
+      coverFile = {
+        path: absCover,
+        name: path.basename(absCover) || task.cover.name,
+        mimeType: inferPublishMediaMime(absCover, "image"),
+        byteSize: coverInfo.size,
+      };
+    }
+
+    const updated =
+      store.update(task.id, {
+        status: "running",
+        lastMessage: "正在右侧内置浏览器中上传素材并填入文案…",
+      }) ?? task;
+
+    sendSuccess(response, {
+      task: updated,
+      platform: spec,
+      targetUrl,
+      mediaFiles,
+      ...(coverFile ? { coverFile } : {}),
+    });
+  });
+
+  app.post("/api/v1/publish/tasks/:taskId/report", (request, response) => {
+    const { taskId } = parse(taskParamsSchema, request.params);
+    const input = parse(reportTaskBodySchema, request.body);
+    const updated = store.update(taskId, {
+      status: input.status,
+      ...(input.lastMessage !== undefined ? { lastMessage: input.lastMessage } : {}),
+      ...(input.lastUrl !== undefined ? { lastUrl: input.lastUrl } : {}),
+      ...(input.uploadedFiles !== undefined ? { uploadedFiles: input.uploadedFiles } : {}),
+      ...(input.filledFields !== undefined ? { filledFields: input.filledFields } : {}),
+    });
+    if (!updated) {
+      throw new HttpError(404, "发布任务不存在。");
+    }
+    sendSuccess(response, updated, updated.lastMessage);
   });
 
   app.post("/api/v1/publish/tasks/:taskId/run", async (request, response) => {

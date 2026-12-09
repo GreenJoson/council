@@ -904,7 +904,9 @@ pub fn run() {
             embedded_browser::embedded_browser_navigate,
             embedded_browser::embedded_browser_reload,
             embedded_browser::embedded_browser_go_back,
-            embedded_browser::embedded_browser_eval
+            embedded_browser::embedded_browser_eval,
+            embedded_browser::embedded_browser_get_url,
+            embedded_browser::embedded_browser_automate_publish
         ])
         .build(tauri::generate_context!())
         .expect("Council 桌面应用启动失败")

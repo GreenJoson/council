@@ -14,6 +14,8 @@ import {
   loadPublishPlatforms,
   loadTopicPublishTasks,
   openPlatformLoginWindow,
+  preparePublishTask,
+  reportPublishTaskResult,
   runBatchPublishTasks,
   runPublishTask,
   type GeneratedPlatformCopy,
@@ -25,7 +27,10 @@ import {
   type PublishTask,
 } from "../../data/publish";
 import { loadTopicAssets, type TopicAssetItem } from "../../data/topic-assets";
-import { isEmbeddedBrowserAvailable } from "../../data/embedded-browser";
+import {
+  automateEmbeddedBrowserPublish,
+  isEmbeddedBrowserAvailable,
+} from "../../data/embedded-browser";
 import { useRightDock } from "../../contexts/RightDockContext";
 import { usePublishCopyAgent } from "../../hooks/usePublishCopyAgent";
 import { useI18n } from "../../i18n/I18nProvider";
@@ -225,8 +230,8 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
     if (nativeBrowser && spec) {
       rightDock.openBrowser({
         platformId,
-        url: spec.loginUrl,
-        navigate: true,
+        url: spec.videoPublishUrl,
+        navigate: false,
       });
       setNotice(`${spec.name} ${t("已在右侧边栏打开，直接扫码即可登录（登录态自动保留）。")}`);
       return;
@@ -285,6 +290,80 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
     }
   }
 
+  async function executeTaskInRightDock(taskId: string): Promise<PublishTask> {
+    const prepared = await preparePublishTask(taskId);
+    setTasks((prev) => prev.map((item) => (item.id === taskId ? prepared.task : item)));
+
+    // 直接切换到右侧边栏对应平台（navigate=false：若用户已打开并登录发布页，原样保留不刷新）
+    rightDock.openBrowser({
+      platformId: prepared.task.platformId,
+      url: prepared.targetUrl,
+      navigate: false,
+    });
+
+    try {
+      const result = await automateEmbeddedBrowserPublish({
+        platformId: prepared.task.platformId,
+        platformName: prepared.platform.name,
+        mode: prepared.task.mode,
+        submitMode: prepared.task.submitMode,
+        targetUrl: prepared.targetUrl,
+        loginUrlHints: prepared.platform.loginUrlHints ?? ["login", "passport"],
+        mediaFiles: prepared.mediaFiles.map((file) => ({
+          path: file.path,
+          name: file.name,
+          mimeType: file.mimeType,
+        })),
+        title: prepared.task.title,
+        ...(prepared.task.shortTitle ? { shortTitle: prepared.task.shortTitle } : {}),
+        description: prepared.task.description,
+        tags: prepared.task.tags,
+        ...(prepared.task.collectionHint ? { collectionHint: prepared.task.collectionHint } : {}),
+        ...(prepared.platform.limits.titleMaxChars !== undefined
+          ? { titleMaxChars: prepared.platform.limits.titleMaxChars }
+          : {}),
+        ...(prepared.platform.limits.shortTitleMaxChars !== undefined
+          ? { shortTitleMaxChars: prepared.platform.limits.shortTitleMaxChars }
+          : {}),
+        descriptionMaxChars: prepared.platform.limits.descriptionMaxChars,
+      });
+
+      const saved = await reportPublishTaskResult(taskId, {
+        status: result.status,
+        lastMessage: result.message,
+        lastUrl: result.url,
+        uploadedFiles: result.uploadedFiles,
+        filledFields: result.filledFields,
+      });
+      setTasks((prev) => prev.map((item) => (item.id === taskId ? saved : item)));
+      return saved;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : t("右侧内置浏览器执行失败。");
+      const failed = await reportPublishTaskResult(taskId, {
+        status: "failed",
+        lastMessage: msg,
+      }).catch(() => ({
+        ...prepared.task,
+        status: "failed" as const,
+        lastMessage: msg,
+      }));
+      setTasks((prev) => prev.map((item) => (item.id === taskId ? failed : item)));
+      throw err;
+    }
+  }
+
+  async function runTasksSequentiallyInRightDock(taskIds: string[]): Promise<PublishTask[]> {
+    const results: PublishTask[] = [];
+    for (const id of taskIds) {
+      const updated = await executeTaskInRightDock(id);
+      results.push(updated);
+      if (updated.status === "needs_login") {
+        break;
+      }
+    }
+    return results;
+  }
+
   async function createTasksFromComposer(runImmediately: boolean) {
     if (selectedMedia.length === 0) {
       setError(t("请先选择至少 1 个视频或图文素材（或打开小红书工坊生成组图）。"));
@@ -328,14 +407,21 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
       });
 
       if (runImmediately && created.length > 0) {
-        setNotice(t("正在打开持久化浏览器自动上传素材并填入标题与描述…"));
-        const results = await runBatchPublishTasks(
-          topicId,
-          created.map((item) => item.id),
+        setTasks((prev) => [...created, ...prev]);
+        setNotice(
+          nativeBrowser
+            ? t("正在右侧内置浏览器中直接上传素材并填入标题与描述…")
+            : t("正在打开持久化浏览器自动上传素材并填入标题与描述…"),
         );
+        const results = nativeBrowser
+          ? await runTasksSequentiallyInRightDock(created.map((item) => item.id))
+          : await runBatchPublishTasks(
+              topicId,
+              created.map((item) => item.id),
+            );
         const needLogin = results.find((item) => item.status === "needs_login");
         if (needLogin) {
-          setNotice(needLogin.lastMessage ?? t("检测到平台尚未登录，请先在已打开的浏览器中扫码登录。"));
+          setNotice(needLogin.lastMessage ?? t("检测到平台尚未登录，请先在右侧浏览器中扫码登录。"));
         } else {
           setNotice(
             results.length === 1
@@ -363,13 +449,21 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
   async function handleRunTask(taskId: string) {
     setBusyAction(`run:${taskId}`);
     setError(undefined);
-    setNotice(undefined);
+    setNotice(
+      nativeBrowser
+        ? t("正在右侧内置浏览器中原地上传素材并自动填表…")
+        : undefined,
+    );
     try {
-      const updated = await runPublishTask(taskId);
+      const updated = nativeBrowser
+        ? await executeTaskInRightDock(taskId)
+        : await runPublishTask(taskId);
       setTasks((prev) => prev.map((item) => (item.id === taskId ? updated : item)));
       setNotice(updated.lastMessage ?? t("发布任务执行完成。"));
-      const platRes = await loadPublishPlatforms();
-      setPlatforms(platRes.platforms);
+      if (!nativeBrowser) {
+        const platRes = await loadPublishPlatforms();
+        setPlatforms(platRes.platforms);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("执行发布任务失败。"));
     } finally {
@@ -379,17 +473,27 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
 
   async function handleRunAllPending() {
     const pending = tasks.filter(
-      (item) => item.status === "draft" || item.status === "needs_login" || item.status === "failed",
+      (item) =>
+        item.status === "draft" ||
+        item.status === "needs_login" ||
+        item.status === "failed" ||
+        item.status === "running",
     );
     if (pending.length === 0) return;
     setBusyAction("batch-run");
     setError(undefined);
-    setNotice(t("正在按队列依次打开浏览器上传并填表…"));
+    setNotice(
+      nativeBrowser
+        ? t("正在右侧内置浏览器中按队列依次上传并填表…")
+        : t("正在按队列依次打开浏览器上传并填表…"),
+    );
     try {
-      const results = await runBatchPublishTasks(
-        topicId,
-        pending.map((item) => item.id),
-      );
+      const results = nativeBrowser
+        ? await runTasksSequentiallyInRightDock(pending.map((item) => item.id))
+        : await runBatchPublishTasks(
+            topicId,
+            pending.map((item) => item.id),
+          );
       const updatedMap = new Map(results.map((r) => [r.id, r]));
       setTasks((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
       const needLogin = results.find((item) => item.status === "needs_login");
@@ -438,8 +542,13 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
   }
 
   const pendingCount = tasks.filter(
-    (item) => item.status === "draft" || item.status === "needs_login" || item.status === "failed",
+    (item) =>
+      item.status === "draft" ||
+      item.status === "needs_login" ||
+      item.status === "failed" ||
+      item.status === "running",
   ).length;
+  const canExecutePublish = nativeBrowser || browserAvailable;
 
   return (
     <div className="pub-workbench">
@@ -473,7 +582,7 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
         </div>
       </section>
 
-      {!browserAvailable && (
+      {!canExecutePublish && (
         <div className="pub-alert is-warn">
           {t("未检测到本机 Chrome / Edge / Chromium 浏览器。安装 Google Chrome 后即可一键持久登录与自动上传。")}
         </div>
@@ -485,11 +594,13 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
       <section className="pub-section">
         <div className="pub-section-head">
           <h4>{t("创作者平台登录态（独立持久化浏览器）")}</h4>
-          {browserName && (
+          {nativeBrowser ? (
+            <span className="pub-muted-chip">{t("右侧内置浏览器")}</span>
+          ) : browserName ? (
             <span className="pub-muted-chip">
               {t("浏览器驱动")} · {browserName}
             </span>
-          )}
+          ) : null}
         </div>
         <div className="pub-platform-grid">
           {platforms.map((platform) => {
@@ -780,12 +891,14 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
               <button
                 type="button"
                 className="pub-btn-primary"
-                disabled={Boolean(busyAction) || selectedMedia.length === 0 || !browserAvailable}
+                disabled={Boolean(busyAction) || selectedMedia.length === 0 || !canExecutePublish}
                 onClick={() => void createTasksFromComposer(true)}
               >
                 {busyAction === "publish-now"
-                  ? t("正在打开浏览器上传填表…")
-                  : `${t("立即打开浏览器上传填表")}（${selectedPlatforms.length} ${t("平台")}）`}
+                  ? nativeBrowser
+                    ? t("正在右侧浏览器上传填表…")
+                    : t("正在打开浏览器上传填表…")
+                  : `${nativeBrowser ? t("立即在右侧浏览器上传填表") : t("立即打开浏览器上传填表")}（${selectedPlatforms.length} ${t("平台")}）`}
               </button>
             </div>
           </div>
@@ -802,7 +915,7 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
             <button
               type="button"
               className="pub-btn-primary"
-              disabled={Boolean(busyAction) || !browserAvailable}
+              disabled={Boolean(busyAction) || !canExecutePublish}
               onClick={() => void handleRunAllPending()}
             >
               {busyAction === "batch-run"
@@ -820,7 +933,7 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
           <div className="pub-task-list">
             {tasks.map((task) => {
               const spec = platformNameMap.get(task.platformId);
-              const isRunning = busyAction === `run:${task.id}` || task.status === "running";
+              const isRunning = busyAction === `run:${task.id}`;
               return (
                 <article key={task.id} className="pub-task-item">
                   <div className="pub-task-main">
@@ -857,7 +970,7 @@ export function PublishingWorkflowPanel({ topicId, topicTitle, agents = [] }: Pu
                     <button
                       type="button"
                       className="pub-btn-sm is-primary"
-                      disabled={Boolean(busyAction) || !browserAvailable}
+                      disabled={Boolean(busyAction) || !canExecutePublish}
                       onClick={() => void handleRunTask(task.id)}
                     >
                       {isRunning

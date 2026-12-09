@@ -245,6 +245,51 @@ export async function deletePublishTask(taskId: string): Promise<void> {
   await requestApiData(fetch, url, (data) => data, { method: "DELETE" });
 }
 
+export interface PreparedPublishTask {
+  task: PublishTask;
+  platform: PublishPlatformInfo & { loginUrlHints?: string[] };
+  targetUrl: string;
+  mediaFiles: Array<{
+    path: string;
+    name: string;
+    mimeType: string;
+    byteSize: number;
+  }>;
+  coverFile?: {
+    path: string;
+    name: string;
+    mimeType: string;
+    byteSize: number;
+  };
+}
+
+export async function preparePublishTask(taskId: string): Promise<PreparedPublishTask> {
+  const url = createApiUrl(await requireBaseUrl(), `/api/v1/publish/tasks/${encodeURIComponent(taskId)}/prepare`);
+  return requestApiData(fetch, url, (data) => data as PreparedPublishTask, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+}
+
+export async function reportPublishTaskResult(
+  taskId: string,
+  payload: {
+    status: "needs_login" | "ready_to_publish" | "draft_saved" | "failed";
+    lastMessage?: string;
+    lastUrl?: string;
+    uploadedFiles?: number;
+    filledFields?: string[];
+  },
+): Promise<PublishTask> {
+  const url = createApiUrl(await requireBaseUrl(), `/api/v1/publish/tasks/${encodeURIComponent(taskId)}/report`);
+  return requestApiData(fetch, url, (data) => data as PublishTask, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function runPublishTask(taskId: string): Promise<PublishTask> {
   const url = createApiUrl(await requireBaseUrl(), `/api/v1/publish/tasks/${encodeURIComponent(taskId)}/run`);
   return requestApiData(fetch, url, (data) => data as PublishTask, {

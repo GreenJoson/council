@@ -22,6 +22,7 @@ import {
 import {
   hideAllEmbeddedBrowsers,
   isEmbeddedBrowserAvailable,
+  listenEmbeddedBrowserUrl,
   navigateEmbeddedBrowser,
   openEmbeddedBrowser,
   reloadEmbeddedBrowser,
@@ -142,6 +143,7 @@ export function RightSideDock({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const widthRef = useRef(width);
   const draggingRef = useRef(false);
+  const lastNavNonceRef = useRef(navNonce);
   const nativeAvailable = useMemo(() => isEmbeddedBrowserAvailable(), []);
 
   useEffect(() => {
@@ -155,12 +157,21 @@ export function RightSideDock({
     setAddressInput(url);
   }, [url]);
 
+  useEffect(() => {
+    if (!nativeAvailable) return;
+    return listenEmbeddedBrowserUrl((ev) => {
+      if (ev.platformId === platformId && ev.url) {
+        setAddressInput(ev.url);
+      }
+    });
+  }, [nativeAvailable, platformId]);
+
   const availableAgents = useMemo(
     () => agents.filter((a) => a.available),
     [agents],
   );
 
-  // 1) 打开/切平台/恢复显示时对齐或导航（不把 width 放进依赖，避免拖拽宽度时重复重载页面）
+  // 1) 打开/切平台/恢复显示时对齐或导航（不把 width 放进依赖，且仅在 navNonce 真实变化时才触发导航，避免冲掉已打开的发布页）
   useEffect(() => {
     if (!nativeAvailable) return;
     if (!isOpen || activeTab !== "browser" || suspended || isResizing) {
@@ -178,14 +189,18 @@ export function RightSideDock({
         y: Math.round(rect.top),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
+        viewportHeight: Math.round(window.innerHeight),
       };
     };
+
+    const shouldNavigate = navNonce !== lastNavNonceRef.current;
+    lastNavNonceRef.current = navNonce;
 
     const syncOpen = () => {
       const bounds = measureBounds();
       if (!bounds) return;
       setBrowserError(undefined);
-      void openEmbeddedBrowser(platformId, url, bounds, navNonce > 0).catch((err) => {
+      void openEmbeddedBrowser(platformId, url, bounds, shouldNavigate).catch((err) => {
         setBrowserError(err instanceof Error ? err.message : String(err));
       });
     };
@@ -346,7 +361,7 @@ export function RightSideDock({
                 key={plat.id}
                 type="button"
                 className={`right-dock-plat-pill ${platformId === plat.id ? "is-active" : ""}`}
-                onClick={() => onSelectPlatform(plat.id, plat.publishUrl, true)}
+                onClick={() => onSelectPlatform(plat.id, plat.publishUrl, false)}
               >
                 <span className="right-dock-plat-dot" style={{ backgroundColor: plat.color }} />
                 {plat.label}
